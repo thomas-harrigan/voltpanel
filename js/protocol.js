@@ -266,9 +266,10 @@ export function stepDrive(state, event) {
     return finish(next, "force-off");
   }
   if (kind === "refuse") {
-    if (next.mode === "electric" || next.mode === "engine" || next.mode === "cycle") {
+    if (next.mode === "engine" || (next.mode === "cycle" && next.phase === "engine")) {
       return finish(next, "force-on");
     }
+    if (next.mode === "electric" || next.mode === "cycle") return finish(next, "force-off");
     return leaveHold(next);
   }
   if (kind === "soc") {
@@ -482,7 +483,6 @@ export function milesPerHour(speedKmh) {
 
 export const FLOOR_PCT = 95;
 export const FLOOR_HOLD_MS = 10000;
-export const LINK_CHARGE_MS = 3000;
 export const START_HOLD_MS = 10000;
 
 export function emptyStart() {
@@ -629,16 +629,13 @@ export function linkCommand(input) {
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   if (mode === "off") return row.plan === "release" ? "release" : "none";
   if (row.latched === true || row.stretch === true || row.starting === true) return "force-on";
+  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "force-on";
-  const samples = Array.isArray(row.samples) ? row.samples : [];
-  const older = samples.length >= 2 ? Number(samples[samples.length - 2]) : NaN;
-  const newer = samples.length >= 2 ? Number(samples[samples.length - 1]) : NaN;
-  const stable = Number.isFinite(older) && Number.isFinite(newer) && Math.abs(older - newer) <= 2;
-  const age = typeof row.ageMs === "number" && Number.isFinite(row.ageMs) ? row.ageMs : 0;
-  if (samples.length === 0 && age >= LINK_CHARGE_MS) return "force-on";
-  if (!stable) return "force-on";
+  // A missing or moving charge reading must not start the engine. The next settled
+  // reading would shut it off, and that cancelled start stays in the car until a key cycle.
+  if (rpm == null) return "none";
   return "force-off";
 }
 

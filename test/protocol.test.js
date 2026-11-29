@@ -552,7 +552,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=36"), true);
+  assert.equal(app.includes("protocol.js?v=37"), true);
   assert.equal(app.includes('enact("force-on", true)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -624,7 +624,7 @@ test("engine mode in the 45% band sends the engine-on command and quietPlan does
   assert.equal(quietPlan({ mode: "engine", phase: "engine", forceOnOk: false, rpm: 4000, soc: 50 }), "none");
   const refused = stepDrive(drive({ mode: "electric", phase: "battery", soc: 40, previousPlan: "force-off" }), { type: "refuse" });
   assert.equal(refused.state.mode, "electric");
-  assert.equal(refused.plan, "force-on");
+  assert.equal(refused.plan, "force-off");
   assert.notEqual(refused.plan, "release");
   const quiet = stepDrive(drive({ mode: "off", previousPlan: "force-off" }), { type: "refuse" });
   assert.equal(quiet.state.mode, "off");
@@ -1037,11 +1037,14 @@ test("cycle plans force-on at 40 and 44 and force-off at 46", () => {
   assert.equal(result.plan, "force-off");
 });
 
-test("a refused hold keeps the selected mode and plans force-on", () => {
+test("a refused hold keeps the selected mode and does not pulse the engine on", () => {
   const refused = stepDrive(drive({ mode: "cycle", phase: "battery", soc: 50, previousPlan: "force-off" }), { type: "refuse" });
   assert.equal(refused.state.mode, "cycle");
-  assert.equal(refused.plan, "force-on");
+  assert.equal(refused.state.phase, "battery");
+  assert.equal(refused.plan, "force-off");
   assert.notEqual(refused.plan, "release");
+  const charging = stepDrive(drive({ mode: "cycle", phase: "engine", soc: 44, previousPlan: "force-on" }), { type: "refuse" });
+  assert.equal(charging.plan, "force-on");
   const stopped = onHoldRefused([
     { cmd: FORCE_OFF, tag: "hold" },
     { cmd: "01 0C", tag: "rpm" },
@@ -1156,13 +1159,34 @@ test("a full unused pack latches and a parked 100 percent at 0 rpm does not", ()
   assert.equal(parked, "force-off");
   const missing = linkCommand({
     mode: "electric",
+    phase: "battery",
     plan: "force-off",
     rpm: 0,
     samples: [],
     ageMs: 3000,
   });
-  assert.equal(missing, "force-on");
-  assert.notEqual(missing, "release");
+  assert.equal(missing, "force-off");
+  assert.notEqual(missing, "force-on");
+  const unseen = linkCommand({
+    mode: "cycle",
+    phase: "battery",
+    plan: "force-off",
+    rpm: null,
+    samples: [],
+    ageMs: 0,
+  });
+  assert.equal(unseen, "none");
+  const moving = linkCommand({
+    mode: "cycle",
+    phase: "battery",
+    plan: "force-off",
+    rpm: 0,
+    samples: [72, 64],
+    ageMs: 5000,
+  });
+  assert.equal(moving, "force-off");
+  const partial = unusedPack(false, { soc: 80, rpm: 0, current: -15 });
+  assert.equal(partial, false);
 });
 
 test("background listeners do not drop the hold", () => {
@@ -1188,9 +1212,10 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-44"), true);
-  assert.equal(sw.includes("/js/app.js?v=38"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=36"), true);
+  assert.equal(sw.includes("voltpanel-45"), true);
+  assert.equal(sw.includes("/js/app.js?v=39"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=37"), true);
+  assert.equal(app.includes('command === "none" && !modeWantsOn'), true);
   assert.equal(app.includes("startAssist(startRun"), true);
   assert.equal(app.includes("starting: started.plan === \"force-on\""), true);
   const holdNow = app.slice(app.indexOf("function considerHold"), app.indexOf("function enact"));

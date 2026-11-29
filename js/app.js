@@ -43,7 +43,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=36";
+} from "./protocol.js?v=37";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -454,6 +454,7 @@ function driveEnact(plan) {
     ageMs: linkReadyAt ? Date.now() - linkReadyAt : 0,
   });
   const modeWantsOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
+  if (command === "none" && !modeWantsOn) return;
   if (command === "force-on" && plan !== "force-on" && !modeWantsOn) {
     enact("force-on", true);
     return;
