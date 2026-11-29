@@ -47,6 +47,9 @@ import {
   freshCharge,
   decodePedal,
   linkCommand,
+  emptyStart,
+  startAssist,
+  START_HOLD_MS,
   unusedPack,
   pollTick,
   commitWrite,
@@ -549,7 +552,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=35"), true);
+  assert.equal(app.includes("protocol.js?v=36"), true);
   assert.equal(app.includes('enact("force-on", true)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1047,30 +1050,79 @@ test("a refused hold keeps the selected mode and plans force-on", () => {
   assert.equal(stopped.queue.some((item) => item.tag === "hold"), false);
 });
 
-test("crank rpm 200 does not produce force-off while a mode is selected", () => {
-  for (const mode of ["electric", "engine", "cycle"]) {
+test("a crank sample does not turn the engine on for one reading", () => {
+  for (const mode of ["electric", "cycle"]) {
     const command = linkCommand({
       mode,
-      phase: mode === "cycle" ? "battery" : "engine",
+      phase: "battery",
       plan: "force-off",
+      starting: false,
       rpm: 200,
       previousRpm: 0,
       samples: [50, 50],
       ageMs: 5000,
     });
-    assert.equal(command, "force-on");
-    assert.notEqual(command, "force-off");
+    assert.equal(command, "force-off");
+    assert.notEqual(command, "release");
   }
+  const held = linkCommand({
+    mode: "electric",
+    phase: "battery",
+    plan: "force-off",
+    starting: true,
+    rpm: 0,
+    previousRpm: 200,
+    samples: [50, 50],
+    ageMs: 5000,
+  });
+  assert.equal(held, "force-on");
   const stopped = linkCommand({
     mode: "electric",
     phase: "battery",
     plan: "force-off",
+    starting: false,
     rpm: 0,
     previousRpm: 0,
     samples: [50, 50],
     ageMs: 5000,
   });
   assert.equal(stopped, "force-off");
+  const cycleEngine = linkCommand({
+    mode: "cycle",
+    phase: "engine",
+    plan: "force-on",
+    starting: false,
+    rpm: 0,
+    previousRpm: 0,
+    samples: [45, 45],
+    ageMs: 5000,
+  });
+  assert.equal(cycleEngine, "force-on");
+});
+
+test("a car start holds engine-on for 10 seconds without a restart or a pause", () => {
+  assert.equal(START_HOLD_MS, 10000);
+  let step = startAssist(emptyStart(), { rpm: 0, now: 0 });
+  assert.equal(step.plan, "none");
+  step = startAssist(step.state, { rpm: 200, now: 1000 });
+  assert.equal(step.plan, "force-on");
+  assert.equal(step.state.until, 11000);
+  step = startAssist(step.state, { rpm: 0, now: 2000 });
+  assert.equal(step.plan, "force-on");
+  assert.equal(step.state.until, 11000);
+  step = startAssist(step.state, { rpm: 180, now: 3000 });
+  assert.equal(step.plan, "force-on");
+  assert.equal(step.state.until, 11000);
+  step = startAssist(step.state, { rpm: null, now: 4000 });
+  assert.equal(step.plan, "force-on");
+  assert.equal(step.state.until, 11000);
+  step = startAssist(step.state, { rpm: 900, now: 11000 });
+  assert.equal(step.plan, "none");
+  const running = startAssist(emptyStart(), { rpm: 1500, now: 0 });
+  assert.equal(running.plan, "none");
+  const cranking = startAssist(emptyStart(), { rpm: 200, now: 500 });
+  assert.equal(cranking.plan, "force-on");
+  assert.equal(cranking.state.until, 10500);
 });
 
 test("a full unused pack latches and a parked 100 percent at 0 rpm does not", () => {
@@ -1136,9 +1188,13 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-43"), true);
-  assert.equal(sw.includes("/js/app.js?v=37"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=35"), true);
+  assert.equal(sw.includes("voltpanel-44"), true);
+  assert.equal(sw.includes("/js/app.js?v=38"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=36"), true);
+  assert.equal(app.includes("startAssist(startRun"), true);
+  assert.equal(app.includes("starting: started.plan === \"force-on\""), true);
+  const holdNow = app.slice(app.indexOf("function considerHold"), app.indexOf("function enact"));
+  assert.equal(holdNow.includes('gate === "release"'), true);
   assert.equal(sw.includes("/icon.png?v=1"), true);
   assert.equal(sw.includes("/icon.svg"), false);
 });

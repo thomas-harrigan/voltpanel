@@ -31,7 +31,9 @@ import {
   writePlan,
   holdGate,
   emptyFloor,
+  emptyStart,
   floorAssist,
+  startAssist,
   floorBus,
   floorCommandsEngine,
   floorFace,
@@ -41,7 +43,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=35";
+} from "./protocol.js?v=36";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +83,7 @@ let discardNext = false;
 let askFuel = true;
 let askPedal = true;
 let floor = emptyFloor();
+let startRun = emptyStart();
 let lastTripEngine = false;
 let waiters = [];
 let queue = [];
@@ -432,6 +435,8 @@ function driveEnact(plan) {
     rpm: state.rpm,
     current: state.current,
   });
+  const started = startAssist(startRun, { rpm: proofRpm, now: Date.now() });
+  startRun = started.state;
   if (stretchOn()) {
     enact("force-on", true);
     return;
@@ -442,6 +447,7 @@ function driveEnact(plan) {
     plan,
     latched: packLatched,
     stretch: false,
+    starting: started.plan === "force-on",
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
@@ -475,6 +481,7 @@ function considerOn(forceNow) {
 function considerHold(forceNow) {
   if (!linked()) return;
   const gate = holdGate(previousRpm, proofRpm);
+  if (gate === "release") return;
   if (gate !== "hold" || !chargeStable()) {
     if (modeSelected()) considerOn(busKind !== "on");
     return;
@@ -640,6 +647,7 @@ function clearProof() {
   proofRpm = null;
   previousRpm = null;
   rpmMisses = 0;
+  startRun = emptyStart();
 }
 
 function onLinkDrop(next) {
@@ -818,6 +826,7 @@ async function openSession() {
   askFuel = true;
   askPedal = true;
   floor = emptyFloor();
+  startRun = emptyStart();
   lastTripEngine = false;
   header = "";
   clearQueue();

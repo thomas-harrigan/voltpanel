@@ -483,6 +483,39 @@ export function milesPerHour(speedKmh) {
 export const FLOOR_PCT = 95;
 export const FLOOR_HOLD_MS = 10000;
 export const LINK_CHARGE_MS = 3000;
+export const START_HOLD_MS = 10000;
+
+export function emptyStart() {
+  return { until: 0, stopped: false, seen: false };
+}
+
+// One start is rpm leaving 0, or the first sample still in the crank band.
+// Engine-on then runs for 10 seconds. A later crank inside that window does not
+// start the 10 seconds over, and rpm 0 inside it does not end it.
+export function startAssist(state, event) {
+  const row = Object.assign(emptyStart(), state || {});
+  const now = event && typeof event.now === "number" && Number.isFinite(event.now) ? event.now : 0;
+  const rpm = event && typeof event.rpm === "number" && Number.isFinite(event.rpm) ? event.rpm : null;
+  if (row.until > 0 && now < row.until) {
+    if (rpm === 0) row.stopped = true;
+    else if (rpm != null && rpm > 0) row.stopped = false;
+    return { state: row, plan: "force-on" };
+  }
+  row.until = 0;
+  if (rpm == null) return { state: row, plan: "none" };
+  const firstCrank = !row.seen && rpm > 0 && rpm < 400;
+  row.seen = true;
+  if (rpm === 0) {
+    row.stopped = true;
+    return { state: row, plan: "none" };
+  }
+  if (row.stopped || firstCrank) {
+    row.stopped = false;
+    row.until = now + START_HOLD_MS;
+    return { state: row, plan: "force-on" };
+  }
+  return { state: row, plan: "none" };
+}
 
 export function emptyFloor() {
   return {
@@ -595,9 +628,7 @@ export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   if (mode === "off") return row.plan === "release" ? "release" : "none";
-  if (row.latched === true || row.stretch === true) return "force-on";
-  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
-  if (rpm != null && rpm > 0 && rpm < 400) return "force-on";
+  if (row.latched === true || row.stretch === true || row.starting === true) return "force-on";
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "force-on";
@@ -607,7 +638,7 @@ export function linkCommand(input) {
   const stable = Number.isFinite(older) && Number.isFinite(newer) && Math.abs(older - newer) <= 2;
   const age = typeof row.ageMs === "number" && Number.isFinite(row.ageMs) ? row.ageMs : 0;
   if (samples.length === 0 && age >= LINK_CHARGE_MS) return "force-on";
-  if (!stable || holdGate(row.previousRpm, rpm) !== "hold") return "force-on";
+  if (!stable) return "force-on";
   return "force-off";
 }
 
