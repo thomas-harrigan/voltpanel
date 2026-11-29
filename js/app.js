@@ -43,7 +43,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=37";
+} from "./protocol.js?v=38";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -435,7 +435,7 @@ function driveEnact(plan) {
     rpm: state.rpm,
     current: state.current,
   });
-  const started = startAssist(startRun, { rpm: proofRpm, now: Date.now() });
+  const started = startAssist(startRun, { rpm: proofRpm, previousRpm, now: Date.now() });
   startRun = started.state;
   if (stretchOn()) {
     enact("force-on", true);

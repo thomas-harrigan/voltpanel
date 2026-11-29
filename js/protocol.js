@@ -486,34 +486,43 @@ export const FLOOR_HOLD_MS = 10000;
 export const START_HOLD_MS = 10000;
 
 export function emptyStart() {
-  return { until: 0, stopped: false, seen: false };
+  return { until: 0, stopped: false, seen: false, caught: false };
 }
 
-// One start is rpm leaving 0, or the first sample still in the crank band.
-// Engine-on then runs for 10 seconds. A later crank inside that window does not
-// start the 10 seconds over, and rpm 0 inside it does not end it.
+// The first stopped sample on a link, rpm leaving 0, or the first sample still
+// in the crank band starts the hold. Engine-on then runs until the later of
+// 10 seconds and two rpm samples at or above 400. A later crank inside that
+// hold does not start the 10 seconds over. Rpm 0 or a missed reading does not
+// end it early. A crank still turning at 10 seconds stays on until the engine
+// catches or rpm returns to 0.
 export function startAssist(state, event) {
   const row = Object.assign(emptyStart(), state || {});
   const now = event && typeof event.now === "number" && Number.isFinite(event.now) ? event.now : 0;
   const rpm = event && typeof event.rpm === "number" && Number.isFinite(event.rpm) ? event.rpm : null;
-  if (row.until > 0 && now < row.until) {
+  const previousRpm = event && typeof event.previousRpm === "number" && Number.isFinite(event.previousRpm) ? event.previousRpm : null;
+  if (rpm != null && rpm < 400) row.caught = false;
+  else if (rpm != null && rpm >= 400 && previousRpm != null && previousRpm >= 400) row.caught = true;
+  const armed = row.until > 0;
+  const timeOpen = armed && now < row.until;
+  const extend = armed && now >= row.until && !row.caught && rpm !== 0;
+  if (timeOpen || extend) {
     if (rpm === 0) row.stopped = true;
     else if (rpm != null && rpm > 0) row.stopped = false;
     return { state: row, plan: "force-on" };
   }
-  row.until = 0;
+  if (armed && now >= row.until) row.until = 0;
   if (rpm == null) return { state: row, plan: "none" };
-  const firstCrank = !row.seen && rpm > 0 && rpm < 400;
+  const firstLook = !row.seen;
+  const firstCrank = firstLook && rpm > 0 && rpm < 400;
+  const firstStop = firstLook && rpm === 0;
   row.seen = true;
-  if (rpm === 0) {
-    row.stopped = true;
-    return { state: row, plan: "none" };
-  }
-  if (row.stopped || firstCrank) {
-    row.stopped = false;
+  if (firstStop || firstCrank || (row.stopped && rpm > 0)) {
+    row.stopped = rpm === 0;
+    row.caught = false;
     row.until = now + START_HOLD_MS;
     return { state: row, plan: "force-on" };
   }
+  if (rpm === 0) row.stopped = true;
   return { state: row, plan: "none" };
 }
 
@@ -633,8 +642,7 @@ export function linkCommand(input) {
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "force-on";
-  // A missing or moving charge reading must not start the engine. The next settled
-  // reading would shut it off, and that cancelled start stays in the car until a key cycle.
+  // A missing rpm sends nothing. It does not fill the gap with engine-on.
   if (rpm == null) return "none";
   return "force-off";
 }
