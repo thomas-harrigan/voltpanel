@@ -73,7 +73,7 @@ export function decodePedal(a) {
 }
 
 export function holdFloor(boost) {
-  return boost ? 22 : 45;
+  return boost ? 22 : 48;
 }
 
 // Rpm 1–399 is a crank. The engine-off hold does not continue through it.
@@ -90,17 +90,17 @@ export function freshCharge(parsedSoc) {
   return numeric(parsedSoc);
 }
 
-// A new Electric press needs 46%, or 22% with Boost. No charge reading stays pressable.
+// A new Electric press needs 49%, or 22% with Boost. No charge reading stays pressable.
 // lockUntil is not a gate.
 export function electricBlocked(state) {
   const row = state || {};
   const soc = row.soc;
   if (!numeric(soc)) return false;
   if (row.boost) return soc < 22;
-  return soc < 46;
+  return soc < holdFloor(false) + 1;
 }
 
-// The hold lets go at 45% without Boost, and below 22% with Boost. 22% itself continues.
+// The hold lets go at 48% without Boost, and below 22% with Boost. 22% itself continues.
 function aboveRelease(soc, boost) {
   if (!numeric(soc)) return true;
   if (boost) return soc >= 22;
@@ -142,7 +142,7 @@ function engineShowing(next) {
   return next.mode === "engine" || (next.mode === "cycle" && next.phase === "engine");
 }
 
-// Boost is done. The charge phase then sends engine-on until 46%.
+// Boost is done. The charge phase then sends engine-on until 49%.
 function endBoost(next) {
   next.boost = false;
   next.lockUntil = null;
@@ -188,7 +188,7 @@ function stepSoc(next) {
     return engineOn(next);
   }
   if (next.mode === "cycle") {
-    // Two samples at or above 46 turn the battery back on. One keeps engine-on. Below 46 clears the run.
+    // Two samples at or above 49 turn the battery back on. One keeps engine-on. Below 49 clears the run.
     const backOn = floor + 1;
     if (next.phase !== "engine") {
       next.highRun = 0;
@@ -648,7 +648,7 @@ export function linkCommand(input) {
 }
 
 // Battery Reserve keeps the mode already on the bus until the pack is at 22% or below.
-// Any other flat floor sends the same Engine On frame Engine mode sends at 45%.
+// Any other flat floor sends the same Engine On frame Engine mode sends.
 export function floorCommandsEngine(boost, soc) {
   if (!boost) return true;
   return numeric(soc) && soc <= 22;

@@ -43,7 +43,8 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=38";
+  holdFloor,
+} from "./protocol.js?v=39";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -542,7 +543,7 @@ function press(type) {
   if (type === "electric" && electricBlocked(drive)) {
     if (drive.mode !== "electric") return;
     const soc = drive.soc;
-    const live = drive.boost ? soc >= 22 : soc > 45;
+    const live = drive.boost ? soc >= 22 : soc > holdFloor(false);
     if (!live) return;
   }
   applyDrive({ type });
