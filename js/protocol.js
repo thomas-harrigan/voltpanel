@@ -284,13 +284,24 @@ function compactHex(text) {
 }
 
 function bytesAfter(compact, marker, n) {
-  const i = compact.indexOf(marker);
-  if (i < 0) return null;
-  const start = i + marker.length;
-  if (compact.length < start + n * 2) return null;
+  const rows = allBytes(compact, marker, n);
+  return rows.length ? rows[0] : null;
+}
+
+function allBytes(compact, marker, n) {
   const out = [];
-  for (let k = 0; k < n; k++) {
-    out.push(parseInt(compact.slice(start + k * 2, start + k * 2 + 2), 16));
+  let from = 0;
+  while (from <= compact.length - marker.length - n * 2) {
+    const i = compact.indexOf(marker, from);
+    if (i < 0) break;
+    const start = i + marker.length;
+    if (compact.length < start + n * 2) break;
+    const row = [];
+    for (let k = 0; k < n; k++) {
+      row.push(parseInt(compact.slice(start + k * 2, start + k * 2 + 2), 16));
+    }
+    out.push(row);
+    from = start;
   }
   return out;
 }
@@ -308,8 +319,12 @@ export function parseReply(text) {
   if (maf) out.mafGs = decodeMaf(maf[0], maf[1]);
   const soc = bytesAfter(compact, "415B", 1);
   if (soc) out.soc = decodeSoc(soc[0]);
-  const pedal = bytesAfter(compact, "4149", 1);
-  if (pedal) out.pedalPct = decodePedal(pedal[0]);
+  const pedals = allBytes(compact, "4149", 1);
+  if (pedals.length) {
+    let best = pedals[0][0];
+    for (const row of pedals) if (row[0] > best) best = row[0];
+    out.pedalPct = decodePedal(best);
+  }
   const volts = bytesAfter(compact, "622429", 2);
   if (volts) out.voltage = decodeVoltage(volts[0], volts[1]);
   const amps = bytesAfter(compact, "622414", 2);
@@ -684,8 +699,10 @@ export function pollTick(rows, index, options) {
   const jobs = [];
   const speed = list.find((row) => row[2] === "speed");
   const pedal = list.find((row) => row[2] === "pedal");
+  // Speed, pedal, speed. A mode frame queued on the first reply lands after the second speed. A gap over 4 seconds is not a rate.
   if (speed) jobs.push(speed);
   if (pedal && !skipped("pedal")) jobs.push(pedal);
+  if (speed) jobs.push(speed);
   for (let n = 0; n < count; n += 1) {
     const row = list[cursor % count];
     cursor += 1;

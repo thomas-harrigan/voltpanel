@@ -44,7 +44,7 @@ import {
   freshCharge,
   FLOOR_PCT,
   holdFloor,
-} from "./protocol.js?v=39";
+} from "./protocol.js?v=40";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);

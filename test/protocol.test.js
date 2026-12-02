@@ -552,7 +552,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=39"), true);
+  assert.equal(app.includes("protocol.js?v=40"), true);
   assert.equal(app.includes('enact("force-on", true)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -841,6 +841,7 @@ test("pedal byte 243 is floored and 242 is not", () => {
   assert.ok(decodePedal(242) < 95);
   assert.equal(parseReply("41 49 F3").pedalPct, decodePedal(0xf3));
   assert.equal(parseReply("41 49 00").pedalPct, 0);
+  assert.equal(parseReply("41 49 00\r41 49 F3").pedalPct, decodePedal(0xf3));
   assert.equal(replySilent("41 49 F3"), false);
   assert.equal(replySilent("7F 01 49 11"), true);
 });
@@ -944,14 +945,16 @@ test("a floored poll asks speed and pedal before the other PIDs", () => {
     ["7E1", "22 2414", "current"],
   ];
   const first = pollTick(rows, 0, { floored: true, askFuel: true, askPedal: true });
-  assert.deepEqual(first.jobs.map((row) => row[2]), ["speed", "pedal", "rpm"]);
+  assert.deepEqual(first.jobs.map((row) => row[2]), ["speed", "pedal", "speed", "rpm"]);
+  assert.equal(first.jobs[0], first.jobs[2]);
   let index = 0;
   const others = [];
   for (let n = 0; n < 6; n += 1) {
     const step = pollTick(rows, index, { floored: true, askFuel: true, askPedal: true });
     assert.equal(step.jobs[0][2], "speed");
     assert.equal(step.jobs[1][2], "pedal");
-    others.push(step.jobs[2][2]);
+    assert.equal(step.jobs[2][2], "speed");
+    others.push(step.jobs[3][2]);
     index = step.index;
   }
   assert.deepEqual(others.slice().sort(), ["current", "fuel", "maf", "rpm", "soc", "voltage"]);
@@ -1226,9 +1229,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-47"), true);
-  assert.equal(sw.includes("/js/app.js?v=41"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=39"), true);
+  assert.equal(sw.includes("voltpanel-48"), true);
+  assert.equal(sw.includes("/js/app.js?v=42"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=40"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), true);
   assert.equal(app.includes("startAssist(startRun"), true);
   assert.equal(app.includes("starting: started.plan === \"force-on\""), true);
