@@ -43,8 +43,9 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
+  FLOOR_HOLD_MS,
   holdFloor,
-} from "./protocol.js?v=40";
+} from "./protocol.js?v=41";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -139,6 +140,8 @@ let statusError = "";
 let wakeLock = null;
 let socWindow = [];
 let linkReadyAt = 0;
+let engineAt = 0;
+let cycleAt = 0;
 let packLatched = false;
 let stayReported = null;
 let audioCtx = null;
@@ -430,32 +433,61 @@ function stretchOn() {
   return floorBus(floor.active ? "engine" : "none", drive.boost, drive.soc) === "force-on";
 }
 
+function markEngagement(prevMode, prevPhase) {
+  const now = Date.now();
+  if (drive.mode === "engine") {
+    if (prevMode !== "engine") engineAt = now;
+  } else engineAt = 0;
+  const cycleEngine = drive.mode === "cycle" && drive.phase === "engine";
+  if (cycleEngine) {
+    if (!(prevMode === "cycle" && prevPhase === "engine")) cycleAt = now;
+  } else cycleAt = 0;
+}
+
+function stretchOpen(now) {
+  return stretchOn() && floor.t0 > 0 && now < floor.t0 + FLOOR_HOLD_MS;
+}
+
+function engagementOpen(now) {
+  if (drive.mode === "engine" && engineAt > 0 && now < engineAt + FLOOR_HOLD_MS) return true;
+  if (drive.mode === "cycle" && drive.phase === "engine" && cycleAt > 0 && now < cycleAt + FLOOR_HOLD_MS) return true;
+  return stretchOpen(now);
+}
+
+function quietOn() {
+  dropBus("on");
+  busKind = "none";
+}
+
 function driveEnact(plan) {
   packLatched = unusedPack(packLatched, {
     soc: state.soc,
     rpm: state.rpm,
     current: state.current,
   });
-  const started = startAssist(startRun, { rpm: proofRpm, previousRpm, now: Date.now() });
+  const now = Date.now();
+  const started = startAssist(startRun, { rpm: proofRpm, previousRpm, now });
   startRun = started.state;
-  if (stretchOn()) {
-    enact("force-on", true);
-    return;
-  }
+  const stretch = stretchOn();
   const command = linkCommand({
     mode: drive.mode,
     phase: drive.phase,
     plan,
     latched: packLatched,
-    stretch: false,
+    stretch,
     starting: started.plan === "force-on",
+    open: engagementOpen(now),
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
-    ageMs: linkReadyAt ? Date.now() - linkReadyAt : 0,
+    ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
+  const holdOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine") || stretch;
+  if (command === "none") {
+    if (holdOn || busKind === "on") quietOn();
+    return;
+  }
   const modeWantsOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
-  if (command === "none" && !modeWantsOn) return;
   if (command === "force-on" && plan !== "force-on" && !modeWantsOn) {
     enact("force-on", true);
     return;
@@ -511,8 +543,12 @@ function enact(plan, fromFloor) {
     return;
   }
   if (plan === "release") {
-    if (stretchOn()) {
+    if (stretchOpen(Date.now())) {
       considerOn(busKind !== "on");
+      return;
+    }
+    if (stretchOn()) {
+      quietOn();
       return;
     }
     if (modeSelected()) return;
@@ -529,9 +565,12 @@ function enact(plan, fromFloor) {
 }
 
 function applyDrive(event) {
+  const prevMode = drive.mode;
+  const prevPhase = drive.phase;
   drive.soc = state.soc;
   const result = stepDrive(drive, event);
   drive = result.state;
+  markEngagement(prevMode, prevPhase);
   persistDrive();
   driveEnact(finalPlan(result.plan));
   paintModes();

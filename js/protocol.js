@@ -647,12 +647,19 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// While a mode is selected the bus is force-on or force-off. Release is only for no mode.
+// Engine, Cycle's engine phase, and a floored curve send force-on only while
+// `open` or the crank hold is on. After that they send no module frame.
+// Electric and Cycle's battery phase stay force-off. Release is only for no mode.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
+  const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
+  if (holdOn) {
+    if (row.starting === true || row.open === true) return "force-on";
+    return "none";
+  }
   if (mode === "off") return row.plan === "release" ? "release" : "none";
-  if (row.latched === true || row.stretch === true || row.starting === true) return "force-on";
+  if (row.latched === true || row.starting === true) return "force-on";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
