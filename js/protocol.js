@@ -100,13 +100,6 @@ export function electricBlocked(state) {
   return soc < holdFloor(false) + 1;
 }
 
-// The hold lets go at 48% without Boost, and below 22% with Boost. 22% itself continues.
-function aboveRelease(soc, boost) {
-  if (!numeric(soc)) return true;
-  if (boost) return soc >= 22;
-  return soc > holdFloor(false);
-}
-
 function cloneDrive(state) {
   const row = state || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
@@ -174,12 +167,6 @@ function stepSoc(next) {
   }
   const floor = holdFloor(next.boost);
   if (next.mode === "electric") {
-    if (!aboveRelease(soc, next.boost)) {
-      next.lockUntil = null;
-      next.mode = "engine";
-      next.phase = "engine";
-      return engineOn(next);
-    }
     next.phase = "battery";
     return finish(next, "force-off");
   }
@@ -221,7 +208,15 @@ export function stepDrive(state, event) {
   const kind = event && event.type;
   if (kind === "boost") {
     next.boost = !next.boost;
-    if (next.boost && engineShowing(next) && (!numeric(next.soc) || next.soc >= 22)) {
+    if (!next.boost) {
+      if (next.mode === "electric") {
+        next.mode = "off";
+        next.phase = "battery";
+        next.previousPlan = "none";
+      }
+      return { state: next, plan: "none" };
+    }
+    if (engineShowing(next) && (!numeric(next.soc) || next.soc >= 22)) {
       next.mode = "electric";
       next.phase = "battery";
       return finish(next, "force-off");
@@ -239,8 +234,12 @@ export function stepDrive(state, event) {
     return engineOn(next);
   }
   if (kind === "electric") {
-    const keep = next.mode === "electric" && aboveRelease(next.soc, next.boost);
-    if (electricBlocked(next) && !keep) return { state: next, plan: "none" };
+    if (next.mode === "electric") {
+      next.mode = "off";
+      next.phase = "battery";
+      next.previousPlan = "none";
+      return { state: next, plan: "none" };
+    }
     next.mode = "electric";
     next.phase = "battery";
     return finish(next, "force-off");
@@ -647,19 +646,17 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// Engine, Cycle's engine phase, and a floored curve send force-on only while
-// `open` or the crank hold is on. After that they send no module frame.
-// Electric and Cycle's battery phase stay force-off. Release is only for no mode.
+// Engine, Cycle's engine phase, a floored curve, and a dark row send no module
+// frame. A frame already sent stays in the car until the adapter is unplugged
+// and the car is restarted. A crank sends nothing too: engine-off would cut the
+// start, and engine-on is the hard run.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
-  if (holdOn) {
-    if (row.starting === true || row.open === true) return "force-on";
-    return "none";
-  }
-  if (mode === "off") return row.plan === "release" ? "release" : "none";
-  if (row.latched === true || row.starting === true) return "force-on";
+  if (holdOn || mode === "off") return "none";
+  if (row.starting === true) return "none";
+  if (row.latched === true) return "force-on";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);

@@ -8,7 +8,6 @@ import {
   clearedTrip,
   economy,
   attachRelease,
-  electricBlocked,
   holdCommands,
   forceOnCommands,
   holdRefused,
@@ -20,7 +19,6 @@ import {
   packLine,
   parseDtcResponse,
   parseReply,
-  releaseCommands,
   replySilent,
   stepDrive,
   noteVoltFuel,
@@ -43,9 +41,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-  FLOOR_HOLD_MS,
-  holdFloor,
-} from "./protocol.js?v=41";
+} from "./protocol.js?v=42";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -140,8 +136,6 @@ let statusError = "";
 let wakeLock = null;
 let socWindow = [];
 let linkReadyAt = 0;
-let engineAt = 0;
-let cycleAt = 0;
 let packLatched = false;
 let stayReported = null;
 let audioCtx = null;
@@ -180,16 +174,13 @@ function resetLinkGate() {
 
 function paintModes() {
   const face = floorFace(drive.mode, drive.phase, floorShowing());
-  const holding = drive.mode === "electric";
-  const blocked = electricBlocked(drive);
   const cycle = face.cycle;
   const electricOn = face.electric;
   const engineOn = face.engine;
   const electricBtn = $("electric");
   electricBtn.classList.toggle("on", electricOn);
   electricBtn.setAttribute("aria-pressed", electricOn ? "true" : "false");
-  if (blocked && !holding) electricBtn.setAttribute("aria-disabled", "true");
-  else electricBtn.removeAttribute("aria-disabled");
+  electricBtn.removeAttribute("aria-disabled");
   const engineBtn = $("engine");
   engineBtn.classList.toggle("on", engineOn);
   engineBtn.setAttribute("aria-pressed", engineOn ? "true" : "false");
@@ -322,9 +313,7 @@ function loadDrive() {
     localStorage.removeItem("voltpanel.lockUntil");
     localStorage.removeItem("voltpanel.electric");
     const phase = restorePhase(mode, localStorage.getItem("voltpanel.phase"));
-    const opening = mode === "engine" || (mode === "cycle" && phase === "engine")
-      ? "force-on"
-      : (mode === "electric" || mode === "cycle" ? "force-off" : "none");
+    const opening = mode === "electric" || (mode === "cycle" && phase !== "engine") ? "force-off" : "none";
     return {
       mode,
       boost: localStorage.getItem("voltpanel.boost") === "1",
@@ -433,29 +422,10 @@ function stretchOn() {
   return floorBus(floor.active ? "engine" : "none", drive.boost, drive.soc) === "force-on";
 }
 
-function markEngagement(prevMode, prevPhase) {
-  const now = Date.now();
-  if (drive.mode === "engine") {
-    if (prevMode !== "engine") engineAt = now;
-  } else engineAt = 0;
-  const cycleEngine = drive.mode === "cycle" && drive.phase === "engine";
-  if (cycleEngine) {
-    if (!(prevMode === "cycle" && prevPhase === "engine")) cycleAt = now;
-  } else cycleAt = 0;
-}
-
-function stretchOpen(now) {
-  return stretchOn() && floor.t0 > 0 && now < floor.t0 + FLOOR_HOLD_MS;
-}
-
-function engagementOpen(now) {
-  if (drive.mode === "engine" && engineAt > 0 && now < engineAt + FLOOR_HOLD_MS) return true;
-  if (drive.mode === "cycle" && drive.phase === "engine" && cycleAt > 0 && now < cycleAt + FLOOR_HOLD_MS) return true;
-  return stretchOpen(now);
-}
-
 function quietOn() {
   dropBus("on");
+  dropBus("hold");
+  dropBus("release");
   busKind = "none";
 }
 
@@ -476,15 +446,13 @@ function driveEnact(plan) {
     latched: packLatched,
     stretch,
     starting: started.plan === "force-on",
-    open: engagementOpen(now),
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
-  const holdOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine") || stretch;
   if (command === "none") {
-    if (holdOn || busKind === "on") quietOn();
+    quietOn();
     return;
   }
   const modeWantsOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
@@ -516,10 +484,7 @@ function considerHold(forceNow) {
   if (!linked()) return;
   const gate = holdGate(previousRpm, proofRpm);
   if (gate === "release") return;
-  if (gate !== "hold" || !chargeStable()) {
-    if (modeSelected()) considerOn(busKind !== "on");
-    return;
-  }
+  if (gate !== "hold" || !chargeStable()) return;
   const now = Date.now();
   if (!forceNow && now - lastHold < 2000) return;
   dropBus("on");
@@ -543,34 +508,24 @@ function enact(plan, fromFloor) {
     return;
   }
   if (plan === "release") {
-    if (stretchOpen(Date.now())) {
-      considerOn(busKind !== "on");
-      return;
-    }
     if (stretchOn()) {
       quietOn();
       return;
     }
     if (modeSelected()) return;
-    const was = busKind !== "none" || asserted || drive.previousPlan === "force-off";
     asserted = false;
     busKind = "none";
     drive.previousPlan = "none";
     dropBus("on");
     dropBus("hold");
-    if (linked() && was) {
-      for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
-    }
+    dropBus("release");
   }
 }
 
 function applyDrive(event) {
-  const prevMode = drive.mode;
-  const prevPhase = drive.phase;
   drive.soc = state.soc;
   const result = stepDrive(drive, event);
   drive = result.state;
-  markEngagement(prevMode, prevPhase);
   persistDrive();
   driveEnact(finalPlan(result.plan));
   paintModes();
@@ -579,12 +534,6 @@ function applyDrive(event) {
 function press(type) {
   syncFloor({ type: "cancel", now: Date.now() });
   drive.soc = state.soc;
-  if (type === "electric" && electricBlocked(drive)) {
-    if (drive.mode !== "electric") return;
-    const soc = drive.soc;
-    const live = drive.boost ? soc >= 22 : soc > holdFloor(false);
-    if (!live) return;
-  }
   applyDrive({ type });
   paintLive();
 }
