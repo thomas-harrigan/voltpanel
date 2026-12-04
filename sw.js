@@ -1,5 +1,5 @@
-const CACHE = "voltpanel-50";
-const FILES = ["/", "/index.html", "/css/app.css?v=15", "/js/app.js?v=44", "/js/gauges.js?v=8", "/js/protocol.js?v=42", "/manifest.webmanifest", "/icon.png?v=1", "/brand/volt.png?v=7", "/fonts/Staatliches-Regular.woff2?v=8"];
+const CACHE = "voltpanel-51";
+const FILES = ["/", "/index.html", "/css/app.css?v=15", "/js/app.js?v=45", "/js/gauges.js?v=8", "/js/protocol.js?v=43", "/manifest.webmanifest", "/icon.png?v=1", "/brand/volt.png?v=7", "/fonts/Staatliches-Regular.woff2?v=8"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));

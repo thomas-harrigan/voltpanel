@@ -131,20 +131,6 @@ function engineOn(next) {
   return finish(next, "force-on");
 }
 
-function engineShowing(next) {
-  return next.mode === "engine" || (next.mode === "cycle" && next.phase === "engine");
-}
-
-// Boost is done. The charge phase then sends engine-on until 49%.
-function endBoost(next) {
-  next.boost = false;
-  next.lockUntil = null;
-  next.mode = "cycle";
-  next.phase = "engine";
-  next.highRun = 0;
-  return engineOn(next);
-}
-
 export function restorePhase(mode, saved) {
   if (mode === "engine" || (mode === "cycle" && saved === "engine")) return "engine";
   return "battery";
@@ -152,18 +138,16 @@ export function restorePhase(mode, saved) {
 
 function stepSoc(next) {
   const soc = next.soc;
+  if (next.boost) {
+    next.mode = "electric";
+    next.phase = "battery";
+    return finish(next, "force-off");
+  }
   if (!numeric(soc)) {
     const holding = next.mode === "electric" || (next.mode === "cycle" && next.phase !== "engine");
     if (holding && next.previousPlan === "force-off") return finish(next, "force-off");
     if (next.mode === "engine" || (next.mode === "cycle" && next.phase === "engine")) return engineOn(next);
     return leaveHold(next);
-  }
-  // Electric holds through 22% with Boost. Cycle, and every other mode, still ends Boost at 22%.
-  if (next.boost && soc <= 22 && !(next.mode === "electric" && soc === 22)) return endBoost(next);
-  if (next.boost && engineShowing(next) && soc >= 22) {
-    next.mode = "electric";
-    next.phase = "battery";
-    return finish(next, "force-off");
   }
   const floor = holdFloor(next.boost);
   if (next.mode === "electric") {
@@ -216,12 +200,9 @@ export function stepDrive(state, event) {
       }
       return { state: next, plan: "none" };
     }
-    if (engineShowing(next) && (!numeric(next.soc) || next.soc >= 22)) {
-      next.mode = "electric";
-      next.phase = "battery";
-      return finish(next, "force-off");
-    }
-    return { state: next, plan: "none" };
+    next.mode = "electric";
+    next.phase = "battery";
+    return finish(next, "force-off");
   }
   if (kind === "engine") {
     if (next.mode === "engine") {
