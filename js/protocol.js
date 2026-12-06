@@ -481,22 +481,26 @@ export const FLOOR_HOLD_MS = 10000;
 export const START_HOLD_MS = 10000;
 
 export function emptyStart() {
-  return { until: 0, stopped: false, seen: false, caught: false };
+  return { until: 0, stopped: false, seen: false, caught: false, ran: false };
 }
 
 // The first stopped sample on a link, rpm leaving 0, or the first sample still
-// in the crank band starts the hold. Engine-on then runs until the later of
-// 10 seconds and two rpm samples at or above 400. A later crank inside that
-// hold does not start the 10 seconds over. Rpm 0 or a missed reading does not
-// end it early. A crank still turning at 10 seconds stays on until the engine
-// catches or rpm returns to 0.
+// in the crank band starts the clock. The clock does not put a mode frame on
+// the bus. ran stays set after two samples at or above 400, including after
+// rpm returns to 0. A later crank inside that clock does not start the 10
+// seconds over. Rpm 0 or a missed reading does not end it early. A crank still
+// turning at 10 seconds stays on the clock until the engine catches or rpm
+// returns to 0.
 export function startAssist(state, event) {
   const row = Object.assign(emptyStart(), state || {});
   const now = event && typeof event.now === "number" && Number.isFinite(event.now) ? event.now : 0;
   const rpm = event && typeof event.rpm === "number" && Number.isFinite(event.rpm) ? event.rpm : null;
   const previousRpm = event && typeof event.previousRpm === "number" && Number.isFinite(event.previousRpm) ? event.previousRpm : null;
   if (rpm != null && rpm < 400) row.caught = false;
-  else if (rpm != null && rpm >= 400 && previousRpm != null && previousRpm >= 400) row.caught = true;
+  else if (rpm != null && rpm >= 400 && previousRpm != null && previousRpm >= 400) {
+    row.caught = true;
+    row.ran = true;
+  }
   const armed = row.until > 0;
   const timeOpen = armed && now < row.until;
   const extend = armed && now >= row.until && !row.caught && rpm !== 0;
@@ -630,13 +634,16 @@ function desiredHold(mode, phase) {
 // The engine-on frame is the hard run. One of them stays until the car is
 // restarted, so no path returns force-on: not a full pack, and not a plan that
 // is not engine-off. Engine mode, Cycle's engine side, the accel curve, a dark
-// row, and a start send nothing. Electric and Cycle's battery side still send
-// engine-off. A 0 that follows a crank sample sends nothing, so engine-off
-// does not go out again in the middle of that start. A release frame is not
-// sent in their place.
+// row, and a start send nothing. Until this link has seen the engine catch,
+// Electric and Cycle's battery side send nothing too. That is the same silence
+// Cycle already uses once charge is at or below 48. After the catch, those two
+// still send engine-off. A 0 that follows a crank sample sends nothing, so
+// engine-off does not go out again in the middle of that start. A release
+// frame is not sent in their place.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
+  if (row.ran === false) return "none";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
   if (holdOn || mode === "off") return "none";
   if (row.starting === true) return "none";

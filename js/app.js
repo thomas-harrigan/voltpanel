@@ -9,7 +9,6 @@ import {
   economy,
   attachRelease,
   holdCommands,
-  forceOnCommands,
   holdRefused,
   kilowatts,
   quietPlan,
@@ -41,7 +40,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=49";
+} from "./protocol.js?v=50";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -446,6 +445,7 @@ function driveEnact(plan, stopHold) {
     latched: packLatched,
     stretch,
     starting: started.plan === "force-on",
+    ran: startRun.ran === true,
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
@@ -471,13 +471,7 @@ function considerOn(forceNow) {
   if (!linked()) return;
   const now = Date.now();
   if (!forceNow && now - lastOn < 2000) return;
-  dropBus("hold");
-  dropBus("release");
-  busKind = "on";
-  if (queue.some((item) => item.tag === "on")) return;
   lastOn = now;
-  asserted = false;
-  for (const cmd of forceOnCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "on");
 }
 
 function considerHold(forceNow, stopHold) {
