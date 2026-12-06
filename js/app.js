@@ -36,13 +36,12 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
-  releaseCommands,
   unusedPack,
   pollTick,
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=47";
+} from "./protocol.js?v=48";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -138,7 +137,6 @@ let wakeLock = null;
 let socWindow = [];
 let linkReadyAt = 0;
 let packLatched = false;
-let clearOnce = false;
 let stayReported = null;
 let audioCtx = null;
 let audioOsc = null;
@@ -172,7 +170,6 @@ function resetLinkGate() {
   socWindow = [];
   linkReadyAt = 0;
   packLatched = false;
-  clearOnce = false;
 }
 
 function paintModes() {
@@ -442,7 +439,6 @@ function driveEnact(plan) {
   const started = startAssist(startRun, { rpm: proofRpm, previousRpm, now });
   startRun = started.state;
   const stretch = stretchOn();
-  if (clearOnce && proofRpm !== 0) clearOnce = false;
   const command = linkCommand({
     mode: drive.mode,
     phase: drive.phase,
@@ -450,16 +446,11 @@ function driveEnact(plan) {
     latched: packLatched,
     stretch,
     starting: started.plan === "force-on",
-    clear: clearOnce,
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
-  if (command === "release") {
-    enact("release");
-    return;
-  }
   if (command === "none") {
     quietOn();
     return;
@@ -521,35 +512,20 @@ function enact(plan, fromFloor) {
       quietOn();
       return;
     }
-    if (!clearOnce || !linked()) {
-      if (modeSelected()) return;
-      asserted = false;
-      busKind = "none";
-      drive.previousPlan = "none";
-      dropBus("on");
-      dropBus("hold");
-      dropBus("release");
-      return;
-    }
-    clearOnce = false;
+    if (modeSelected()) return;
     asserted = false;
     busKind = "none";
     drive.previousPlan = "none";
     dropBus("on");
     dropBus("hold");
-    if (queue.some((job) => job.tag === "release")) return;
-    for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
+    dropBus("release");
   }
 }
 
 function applyDrive(event) {
   drive.soc = state.soc;
-  const wasPlan = drive.previousPlan;
-  const wasPhase = drive.phase;
   const result = stepDrive(drive, event);
   drive = result.state;
-  const engineSide = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
-  if (engineSide && wasPhase !== "engine" && wasPlan === "force-off" && proofRpm === 0) clearOnce = true;
   persistDrive();
   driveEnact(finalPlan(result.plan));
   paintModes();
