@@ -631,7 +631,9 @@ function desiredHold(mode, phase) {
 // restarted, so no path returns force-on: not a full pack, and not a plan that
 // is not engine-off. Engine mode, Cycle's engine side, the accel curve, a dark
 // row, and a start send nothing. Electric and Cycle's battery side still send
-// engine-off. A release frame is not sent in their place.
+// engine-off. A 0 that follows a crank sample sends nothing, so engine-off
+// does not go out again in the middle of that start. A release frame is not
+// sent in their place.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
@@ -644,6 +646,7 @@ export function linkCommand(input) {
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "none";
   if (rpm == null) return "none";
+  if (rpm === 0 && holdGate(row.previousRpm, rpm) === "release") return "none";
   return "force-off";
 }
 
@@ -724,12 +727,17 @@ export function floorFace(mode, phase, assist) {
   };
 }
 
-// Rpm 0 may hold the engine off. 1–399 is a start, so the hold lets go.
+// Rpm 0 holds the engine off when the previous sample was stopped or already running.
+// A 0 after a crank sample (1–399) is still that start, so the hold does not go out.
+// 1–399 is a start, so the hold lets go.
 // One sample at 400 can be the crank. The next sample at 400 or more may hold again.
 // Speed is not an input.
 export function holdGate(previousRpm, rpm) {
   if (!numeric(rpm)) return "wait";
-  if (rpm === 0) return "hold";
+  if (rpm === 0) {
+    if (numeric(previousRpm) && previousRpm > 0 && previousRpm < 400) return "release";
+    return "hold";
+  }
   if (rpm > 0 && rpm < 400) return "release";
   if (rpm >= 400 && numeric(previousRpm) && previousRpm >= 400) return "hold";
   return "wait";

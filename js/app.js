@@ -41,7 +41,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=48";
+} from "./protocol.js?v=49";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -429,7 +429,7 @@ function quietOn() {
   busKind = "none";
 }
 
-function driveEnact(plan) {
+function driveEnact(plan, stopHold) {
   packLatched = unusedPack(packLatched, {
     soc: state.soc,
     rpm: state.rpm,
@@ -457,14 +457,14 @@ function driveEnact(plan) {
   }
   const modeWantsOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
   if (command === "force-on" && plan !== "force-on" && !modeWantsOn) {
-    enact("force-on", true);
+    enact("force-on", true, stopHold);
     return;
   }
   if (command === "force-on" || command === "force-off" || command === "release") {
-    enact(command);
+    enact(command, false, stopHold);
     return;
   }
-  enact(plan);
+  enact(plan, false, stopHold);
 }
 
 function considerOn(forceNow) {
@@ -480,11 +480,12 @@ function considerOn(forceNow) {
   for (const cmd of forceOnCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "on");
 }
 
-function considerHold(forceNow) {
+function considerHold(forceNow, stopHold) {
   if (!linked()) return;
   const gate = holdGate(previousRpm, proofRpm);
   if (gate === "release") return;
   if (gate !== "hold" || !chargeStable()) return;
+  if (proofRpm === 0 && stopHold !== true) return;
   const now = Date.now();
   if (!forceNow && now - lastHold < 2000) return;
   dropBus("on");
@@ -496,7 +497,7 @@ function considerHold(forceNow) {
   for (const cmd of holdCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "hold");
 }
 
-function enact(plan, fromFloor) {
+function enact(plan, fromFloor, stopHold) {
   if (plan === "force-on") {
     void fromFloor;
     quietOn();
@@ -504,7 +505,7 @@ function enact(plan, fromFloor) {
   }
   if (plan === "force-off") {
     drive.previousPlan = "force-off";
-    considerHold(busKind !== "off");
+    considerHold(busKind !== "off", stopHold);
     return;
   }
   if (plan === "release") {
@@ -527,7 +528,7 @@ function applyDrive(event) {
   const result = stepDrive(drive, event);
   drive = result.state;
   persistDrive();
-  driveEnact(finalPlan(result.plan));
+  driveEnact(finalPlan(result.plan), event.type !== "soc");
   paintModes();
 }
 
@@ -933,7 +934,7 @@ function onReply(job, text, timedOut) {
     noteCharge(parsed.soc);
     applyDrive({ type: "soc", soc: state.soc });
   } else {
-    driveEnact(finalPlan(keptPlan()));
+    driveEnact(finalPlan(keptPlan()), job.tag === "rpm" && !timedOut);
   }
   paintLive();
 }
