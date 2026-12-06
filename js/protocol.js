@@ -632,23 +632,24 @@ function desiredHold(mode, phase) {
 }
 
 // The engine-on frame is the hard run. One of them stays until the car is
-// restarted, so no path returns force-on: not a full pack, and not a plan that
-// is not engine-off. Engine mode, Cycle's engine side, the accel curve, a dark
-// row, and a start send nothing. Until this link has seen the engine catch,
-// Electric and Cycle's battery side send nothing too. That is the same silence
-// Cycle already uses once charge is at or below 48. After the catch, those two
-// still send engine-off. A 0 that follows a crank sample sends nothing, so
-// engine-off does not go out again in the middle of that start. A release
-// frame is not sent in their place.
+// restarted, so no path returns force-on. Electric and Cycle's battery side
+// send engine-off, including before this link has seen the engine catch.
+// Leaving that hold without a release keeps the override up until the
+// session times out. One release, only while rpm is still 0, only when the
+// caller marks that first leave, and only before the engine has caught,
+// hands the computer back. After the catch the same leave sends nothing.
+// Engine mode, Cycle's engine side, the accel curve, a dark row, and a start
+// otherwise send nothing. A 0 that follows a crank sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
-  if (row.ran === false) return "none";
+  if (mode === "off") return "none";
+  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
+  if (row.ran !== true && row.clear === true && rpm === 0 && row.stretch !== true) return "release";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
-  if (holdOn || mode === "off") return "none";
+  if (holdOn) return "none";
   if (row.starting === true) return "none";
   if (row.latched === true) return "none";
-  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "none";

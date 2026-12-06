@@ -524,7 +524,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=50"), true);
+  assert.equal(app.includes("protocol.js?v=51"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), false);
   assert.equal(app.includes("01 49"), true);
@@ -1238,15 +1238,41 @@ test("Cycle's engine side sends no mode frame", () => {
     rpm: 0,
     previousRpm: 0,
   }), "force-off");
+  assert.equal(linkCommand({
+    mode: "cycle",
+    phase: "engine",
+    plan: "force-on",
+    clear: true,
+    rpm: 0,
+    ran: false,
+  }), "release");
+  assert.equal(linkCommand({
+    mode: "cycle",
+    phase: "engine",
+    plan: "force-on",
+    clear: true,
+    rpm: 0,
+    ran: true,
+  }), "none");
+  assert.equal(linkCommand({
+    mode: "electric",
+    phase: "battery",
+    plan: "force-off",
+    rpm: 0,
+    previousRpm: 0,
+    ran: false,
+  }), "force-off");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.equal(app.includes("clearOnce"), false);
-  assert.equal(app.includes("releaseCommands"), false);
-  assert.equal(page.includes('id="app-version">58'), true);
+  assert.equal(app.includes("clearOnce"), true);
+  assert.equal(app.includes("startRun.ran !== true && asserted"), true);
+  assert.equal(page.includes('id="app-version">59'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), false);
   assert.equal(enact.includes("quietOn()"), true);
-  assert.equal(enact.includes("releaseCommands()"), false);
+  assert.equal(enact.includes("releaseCommands()"), true);
+  const silent = app.slice(app.indexOf("function quietOn"), app.indexOf("function driveEnact"));
+  assert.equal(silent.includes('job.tag === "release"'), true);
 });
 
 test("a car start holds engine-on for 10 seconds without a restart or a pause", () => {
@@ -1281,7 +1307,7 @@ test("a car start holds engine-on for 10 seconds without a restart or a pause", 
     rpm: 0,
     previousRpm: 0,
     ran: false,
-  }), "none");
+  }), "force-off");
   assert.equal(linkCommand({
     mode: "electric",
     phase: "battery",
@@ -1400,9 +1426,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-58"), true);
-  assert.equal(sw.includes("/js/app.js?v=52"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=50"), true);
+  assert.equal(sw.includes("voltpanel-59"), true);
+  assert.equal(sw.includes("/js/app.js?v=53"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=51"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
