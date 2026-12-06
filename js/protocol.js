@@ -627,22 +627,22 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// Engine, Cycle's engine phase, a floored curve, and a dark row send no module
-// frame. A frame already sent stays in the car until the adapter is unplugged
-// and the car is restarted. A crank sends nothing too: engine-off would cut the
-// start, and engine-on is the hard run.
+// The engine-on frame is the hard run. One of them stays until the car is
+// restarted, so no path returns force-on: not a full pack, and not a plan that
+// is not engine-off. Engine mode, Cycle's engine side, the accel curve, a dark
+// row, and a start send nothing. Electric and Cycle's battery side still send
+// engine-off. A release frame is not sent in their place.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
   if (holdOn || mode === "off") return "none";
   if (row.starting === true) return "none";
-  if (row.latched === true) return "force-on";
+  if (row.latched === true) return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
-  if (desired !== "force-off") return "force-on";
-  // A missing rpm sends nothing. It does not fill the gap with engine-on.
+  if (desired !== "force-off") return "none";
   if (rpm == null) return "none";
   return "force-off";
 }

@@ -41,7 +41,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=43";
+} from "./protocol.js?v=44";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -498,8 +498,8 @@ function considerHold(forceNow) {
 
 function enact(plan, fromFloor) {
   if (plan === "force-on") {
-    if (!fromFloor) drive.previousPlan = "force-on";
-    considerOn(busKind !== "on");
+    void fromFloor;
+    quietOn();
     return;
   }
   if (plan === "force-off") {
