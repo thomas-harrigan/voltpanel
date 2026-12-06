@@ -627,19 +627,20 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// The engine-on frame is the hard run. One of them stays until the car is
-// restarted, so no path returns force-on: not a full pack, and not a plan that
-// is not engine-off. Engine mode, Cycle's engine side, the accel curve, a dark
-// row, and a start send nothing. Electric and Cycle's battery side still send
-// engine-off. A release frame is not sent in their place.
+// The engine-on frame is the hard run, so no path returns it. Cycle's battery
+// side still sends engine-off, and that frame is what the first start runs
+// into. One release, only while rpm is still 0 and only on the crossing off
+// that engine-off, clears it. Then Engine, Cycle's engine side, and the curve
+// send nothing. A crank, a running engine, a dark row, and a reconnect send nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine") || row.stretch === true;
-  if (holdOn || mode === "off") return "none";
-  if (row.starting === true) return "none";
-  if (row.latched === true) return "none";
+  if (mode === "off") return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
+  if (row.clear === true && rpm === 0 && row.stretch !== true) return "release";
+  if (holdOn || row.starting === true) return "none";
+  if (row.latched === true) return "none";
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
   if (desired !== "force-off") return "none";
