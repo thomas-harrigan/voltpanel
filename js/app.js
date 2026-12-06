@@ -36,12 +36,13 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
+  releaseCommands,
   unusedPack,
   pollTick,
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=44";
+} from "./protocol.js?v=45";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -137,6 +138,7 @@ let wakeLock = null;
 let socWindow = [];
 let linkReadyAt = 0;
 let packLatched = false;
+let clearOnce = false;
 let stayReported = null;
 let audioCtx = null;
 let audioOsc = null;
@@ -170,6 +172,7 @@ function resetLinkGate() {
   socWindow = [];
   linkReadyAt = 0;
   packLatched = false;
+  clearOnce = false;
 }
 
 function paintModes() {
@@ -425,7 +428,6 @@ function stretchOn() {
 function quietOn() {
   dropBus("on");
   dropBus("hold");
-  dropBus("release");
   busKind = "none";
 }
 
@@ -446,11 +448,16 @@ function driveEnact(plan) {
     latched: packLatched,
     stretch,
     starting: started.plan === "force-on",
+    clear: clearOnce,
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
+  if (command === "release") {
+    enact("release");
+    return;
+  }
   if (command === "none") {
     quietOn();
     return;
@@ -472,7 +479,6 @@ function considerOn(forceNow) {
   const now = Date.now();
   if (!forceNow && now - lastOn < 2000) return;
   dropBus("hold");
-  dropBus("release");
   busKind = "on";
   if (queue.some((item) => item.tag === "on")) return;
   lastOn = now;
@@ -488,7 +494,6 @@ function considerHold(forceNow) {
   const now = Date.now();
   if (!forceNow && now - lastHold < 2000) return;
   dropBus("on");
-  dropBus("release");
   busKind = "off";
   if (queue.some((job) => job.tag === "hold")) return;
   lastHold = now;
@@ -508,24 +513,26 @@ function enact(plan, fromFloor) {
     return;
   }
   if (plan === "release") {
-    if (stretchOn()) {
-      quietOn();
-      return;
-    }
-    if (modeSelected()) return;
+    if (stretchOn() || !linked()) return;
+    clearOnce = false;
     asserted = false;
     busKind = "none";
     drive.previousPlan = "none";
     dropBus("on");
     dropBus("hold");
-    dropBus("release");
+    if (queue.some((job) => job.tag === "release")) return;
+    for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
   }
 }
 
 function applyDrive(event) {
   drive.soc = state.soc;
+  const wasPlan = drive.previousPlan;
+  const wasPhase = drive.phase;
   const result = stepDrive(drive, event);
   drive = result.state;
+  const engineSide = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
+  if (engineSide && wasPhase !== "engine" && (wasPlan === "force-off" || wasPlan === "force-on")) clearOnce = true;
   persistDrive();
   driveEnact(finalPlan(result.plan));
   paintModes();
@@ -984,6 +991,7 @@ async function attach(next) {
   socWindow = [];
   linkReadyAt = Date.now();
   packLatched = false;
+  if (drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine")) clearOnce = true;
   driveEnact(finalPlan(keptPlan()));
   if (!modeSelected() && !queue.some((job) => job.tag === "release")) {
     for (const cmd of attachRelease(drive)) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
