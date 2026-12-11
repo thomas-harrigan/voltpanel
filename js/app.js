@@ -9,6 +9,7 @@ import {
   economy,
   attachRelease,
   holdCommands,
+  forceOnCommands,
   releaseCommands,
   holdRefused,
   kilowatts,
@@ -41,7 +42,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=51";
+} from "./protocol.js?v=52";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -476,11 +477,25 @@ function considerOn(forceNow) {
   if (!linked()) return;
   const now = Date.now();
   if (!forceNow && now - lastOn < 2000) return;
+  dropBus("hold");
+  dropBus("release");
+  busKind = "on";
+  if (queue.some((item) => item.tag === "on")) return;
   lastOn = now;
+  asserted = false;
+  for (const cmd of forceOnCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "on");
 }
 
 function considerHold(forceNow, stopHold) {
   if (!linked()) return;
+  const floored = floor.pedalKnown === true && typeof floor.pedalPct === "number" && floor.pedalPct >= FLOOR_PCT;
+  if (floored) {
+    if (busKind === "off") {
+      dropBus("hold");
+      busKind = "none";
+    }
+    return;
+  }
   const gate = holdGate(previousRpm, proofRpm);
   if (gate === "release") return;
   if (gate !== "hold" || !chargeStable()) return;
@@ -498,8 +513,8 @@ function considerHold(forceNow, stopHold) {
 
 function enact(plan, fromFloor, stopHold) {
   if (plan === "force-on") {
-    void fromFloor;
-    quietOn();
+    if (!fromFloor) drive.previousPlan = "force-on";
+    considerOn(busKind !== "on");
     return;
   }
   if (plan === "force-off") {
@@ -891,6 +906,7 @@ function onReply(job, text, timedOut) {
   if (job.tag === "on" && !timedOut && holdRefused(text)) {
     forceOnRejected = true;
     queue = queue.filter((item) => item.tag !== "on");
+    syncFloor({ type: "refused", now: Date.now() });
     if (modeSelected() || stretchOn()) driveEnact(finalPlan("force-on"));
     else enact(finalPlan("release"));
     paintLive();
