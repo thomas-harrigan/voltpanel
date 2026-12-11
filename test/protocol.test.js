@@ -1274,7 +1274,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
   assert.equal(app.includes("startRun.ran !== true && asserted"), true);
-  assert.equal(page.includes('id="app-version">60'), true);
+  assert.equal(page.includes('id="app-version">61'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1367,6 +1367,22 @@ test("the start window and the floored curve send engine-on in every mode", () =
   assert.equal(refusedOn.includes('syncFloor({ type: "refused"'), true);
 });
 
+test("engine mode is watch-only and takes the same no-mode path on the bus", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const fn = app.slice(app.indexOf("function modeSelected"), app.indexOf("function chargeStable"));
+  assert.equal(fn.includes('drive.mode === "engine"'), false);
+  assert.equal(fn.includes('drive.mode === "electric"'), true);
+  assert.equal(fn.includes('drive.mode === "cycle"'), true);
+  // The wire gate was already silent for engine mode; the app state now matches it.
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 900, previousRpm: 900 }), "none");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", rpm: 0 }), "none");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-off", rpm: 0, previousRpm: 0 }), "none");
+  const refusedHold = app.slice(app.indexOf('job.tag === "hold" && !timedOut'), app.indexOf('job.tag === "on" && !timedOut'));
+  assert.equal(refusedHold.includes("if (modeSelected()) applyDrive({ type: \"refuse\" });"), true);
+  const refusedOn = app.slice(app.indexOf('job.tag === "on" && !timedOut'), app.indexOf('job.tag === "rpm" && timedOut'));
+  assert.equal(refusedOn.includes("if (modeSelected() || stretchOn())"), true);
+});
+
 test("a full unused pack latches and a parked 100 percent at 0 rpm does not", () => {
   assert.equal(unusedPack(false, { soc: 98, rpm: 400, current: 1 }), true);
   assert.equal(unusedPack(false, { soc: 100, rpm: 900, current: -4 }), true);
@@ -1453,8 +1469,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-60"), true);
-  assert.equal(sw.includes("/js/app.js?v=54"), true);
+  assert.equal(sw.includes("voltpanel-61"), true);
+  assert.equal(sw.includes("/js/app.js?v=55"), true);
   assert.equal(sw.includes("/js/protocol.js?v=52"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));

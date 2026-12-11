@@ -153,8 +153,11 @@ function floorShowing() {
   return !shotMode && (packLatched || (floor.active && floorCommandsEngine(drive.boost, drive.soc)));
 }
 
+// Engine mode is a watch-only selection: the car runs the engine on its own, so
+// the bus logic must not treat it as an active mode. Only Electric and Cycle put
+// a hold or a refusal expectation on the bus.
 function modeSelected() {
-  return drive.mode === "electric" || drive.mode === "engine" || drive.mode === "cycle";
+  return drive.mode === "electric" || drive.mode === "cycle";
 }
 
 function chargeStable() {
