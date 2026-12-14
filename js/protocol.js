@@ -151,6 +151,14 @@ function stepSoc(next) {
   }
   const floor = holdFloor(next.boost);
   if (next.mode === "electric") {
+    // At the floor the pack is spent. Battery Mode lets go, the bus goes quiet, and
+    // nothing goes out until Battery or Battery Reserve is pressed again.
+    if (soc <= floor) {
+      next.mode = "off";
+      next.phase = "battery";
+      next.previousPlan = "none";
+      return { state: next, plan: "none" };
+    }
     next.phase = "battery";
     return finish(next, "force-off");
   }
@@ -476,9 +484,12 @@ export function milesPerHour(speedKmh) {
   return speedKmh * 0.621371;
 }
 
-export const FLOOR_PCT = 95;
+// The pedal byte peaks at 84% on this car, so 95 was unreachable and the curve never
+// armed. 70 is what wide open actually reads.
+export const FLOOR_PCT = 70;
 export const FLOOR_HOLD_MS = 10000;
 export const START_HOLD_MS = 10000;
+export const ACCEL_RUN_MS = 10000;
 export const FLOOR_GAP_MS = 4000;
 export const FLOOR_TOP_MPH = 65;
 
@@ -669,6 +680,44 @@ export function floorWhy(row, event) {
     blocked: r.blocked === true,
     active: r.active === true,
   };
+}
+
+export function emptyAccel() {
+  return { on: false, since: null };
+}
+
+// Above the floor and behind the 0-65 curve the engine has to come on. Battery Mode
+// lets go, the bus goes quiet, and the car starts the engine by itself; no mode frame
+// goes out. Silence holds until 65 mph or a pedal under the floor. Battery Mode then
+// comes back on its own, but only after ten seconds of engine running, and only while
+// the pack is above the Battery floor. Battery Reserve never engages the engine.
+export function stepAccel(state, event) {
+  const row = Object.assign(emptyAccel(), state || {});
+  const e = event || {};
+  const now = typeof e.now === "number" && Number.isFinite(e.now) ? e.now : 0;
+  const pedal = typeof e.pedalPct === "number" && Number.isFinite(e.pedalPct) ? e.pedalPct : null;
+  const mph = typeof e.mph === "number" && Number.isFinite(e.mph) ? e.mph : null;
+  const rpm = typeof e.rpm === "number" && Number.isFinite(e.rpm) ? e.rpm : null;
+  const soc = typeof e.soc === "number" && Number.isFinite(e.soc) ? e.soc : null;
+  const held = pedal != null && pedal >= FLOOR_PCT;
+  const room = soc == null || soc > holdFloor(false);
+  if (!row.on) {
+    if (e.armed === true && e.canRun === true) {
+      row.on = true;
+      row.since = null;
+      return { state: row, plan: "release" };
+    }
+    return { state: row, plan: "none" };
+  }
+  if (rpm != null && rpm > 0 && row.since == null) row.since = now;
+  const done = (mph != null && mph >= FLOOR_TOP_MPH) || !held;
+  const ran = row.since != null && now - row.since >= ACCEL_RUN_MS;
+  if (done && ran && room && e.canRun !== false) {
+    row.on = false;
+    row.since = null;
+    return { state: row, plan: "battery" };
+  }
+  return { state: row, plan: "none" };
 }
 
 // Full pack, engine turning, and almost no current. A parked 100% at 0 rpm does not set it.

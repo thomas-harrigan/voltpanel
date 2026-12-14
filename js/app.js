@@ -33,6 +33,8 @@ import {
   emptyStart,
   floorAssist,
   floorWhy,
+  stepAccel,
+  emptyAccel,
   startAssist,
   floorBus,
   floorCommandsEngine,
@@ -43,7 +45,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=53";
+} from "./protocol.js?v=54";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -84,6 +86,7 @@ let askFuel = true;
 let askPedal = true;
 let floor = emptyFloor();
 let floorMark = null;
+let accel = emptyAccel();
 let startRun = emptyStart();
 let lastTripEngine = false;
 let waiters = [];
@@ -424,7 +427,41 @@ function syncFloor(event) {
 }
 
 function stretchOn() {
+  // While the accel release holds, the bus stays quiet: no engine-on frame goes out.
+  if (accel.on) return false;
   return floorBus(floor.active ? "engine" : "none", drive.boost, drive.soc) === "force-on";
+}
+
+// Above the floor and behind the 0-65 curve the engine has to come on, so Battery Mode
+// lets go and nothing is sent until 65 mph or a pedal under the floor. Battery Mode then
+// comes back on its own after ten seconds of engine running.
+function stepAccelRun(now) {
+  const canRun = floorCommandsEngine(drive.boost, state.soc);
+  const stepped = stepAccel(accel, {
+    now,
+    pedalPct: floor.pedalKnown === true ? floor.pedalPct : null,
+    mph: milesPerHour(state.speedKmh),
+    rpm: proofRpm,
+    soc: state.soc,
+    armed: floor.active === true && canRun,
+    canRun,
+  });
+  accel = stepped.state;
+  if (stepped.plan === "release") {
+    drive.mode = "off";
+    drive.phase = "battery";
+    drive.previousPlan = "none";
+    paintModes();
+    return true;
+  }
+  if (stepped.plan === "battery") {
+    drive.mode = "electric";
+    drive.phase = "battery";
+    drive.previousPlan = "none";
+    paintModes();
+    return true;
+  }
+  return false;
 }
 
 function quietOn() {
@@ -686,6 +723,7 @@ function onLinkDrop(next) {
   busKind = "none";
   floor = emptyFloor();
   floorMark = null;
+  accel = emptyAccel();
   askPedal = true;
   lastTripEngine = false;
   promptSeen = false;
@@ -850,6 +888,7 @@ async function openSession() {
   askPedal = true;
   floor = emptyFloor();
   floorMark = null;
+  accel = emptyAccel();
   startRun = emptyStart();
   lastTripEngine = false;
   header = "";
@@ -934,6 +973,7 @@ function onReply(job, text, timedOut) {
     syncFloor({ type: "speed", speedKmh: parsed.speedKmh, now: nowMs });
   }
   syncFloor({ type: "tick", now: nowMs });
+  stepAccelRun(nowMs);
   if (job.tag === "speed" && !timedOut && parsed.speedKmh != null) noteTripSample();
   if (job.tag === "fuel") {
     const next = noteVoltFuel({
@@ -1041,6 +1081,25 @@ async function connectPicker() {
   await attach(next);
 }
 
+// A page reload keeps the adapter linked. Re-attach to the live GATT instead of
+// connecting again, so a refresh never drops the VEEPACK. No mode goes out: the
+// drive starts empty and waits for a button.
+async function resumeLive() {
+  if (bluetoothMissing() || typeof navigator.bluetooth.getLiveDevice !== "function") return;
+  let next = null;
+  try {
+    next = await navigator.bluetooth.getLiveDevice();
+  } catch {
+    return;
+  }
+  if (!next || userGone || device) return;
+  try {
+    await attach(next);
+  } catch {
+    /* the Connect button is the way back */
+  }
+}
+
 function disconnect() {
   userGone = true;
   retryGen += 1;
@@ -1061,6 +1120,7 @@ function disconnect() {
   forceOnRejected = false;
   floor = emptyFloor();
   floorMark = null;
+  accel = emptyAccel();
   askPedal = true;
   lastTripEngine = false;
   clearProof();
@@ -1428,6 +1488,7 @@ function boot() {
     radioOn = value;
     paintAdapter();
   });
+  resumeLive();
 }
 
 for (const key of Object.keys(GAUGES)) {

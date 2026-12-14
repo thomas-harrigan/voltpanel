@@ -42,6 +42,8 @@ import {
   emptyFloor,
   floorAssist,
   floorWhy,
+  stepAccel,
+  emptyAccel,
   floorBus,
   floorCommandsEngine,
   floorFace,
@@ -114,18 +116,22 @@ test("boost off, Electric hold at 48.1 stays electric and force-off, lockUntil i
   assert.equal(again.state.lockUntil, null);
 });
 
-test("Electric stays on the engine-off hold under 48 until the button is pressed again", () => {
-  const started = stepDrive(drive({ mode: "electric", phase: "battery", soc: 60, previousPlan: "force-off" }), { type: "soc", soc: 48 });
-  assert.equal(started.state.mode, "electric");
-  assert.equal(started.state.phase, "battery");
-  assert.equal(started.plan, "force-off");
-  const held = stepDrive(started.state, { type: "soc", soc: 44.5 });
+test("Battery lets go at the 48 floor and sends nothing until it is pressed again", () => {
+  const held = stepDrive(drive({ mode: "electric", phase: "battery", soc: 60, previousPlan: "force-off" }), { type: "soc", soc: 60 });
   assert.equal(held.state.mode, "electric");
   assert.equal(held.plan, "force-off");
-  const off = stepDrive(held.state, { type: "electric" });
-  assert.equal(off.state.mode, "off");
-  assert.equal(off.plan, "none");
-  assert.notEqual(off.plan, "release");
+  const dropped = stepDrive(held.state, { type: "soc", soc: 48 });
+  assert.equal(dropped.state.mode, "off");
+  assert.equal(dropped.state.phase, "battery");
+  assert.equal(dropped.state.previousPlan, "none");
+  assert.equal(dropped.plan, "none");
+  const quiet = stepDrive(dropped.state, { type: "soc", soc: 44.5 });
+  assert.equal(quiet.state.mode, "off");
+  assert.equal(quiet.plan, "none");
+  assert.notEqual(quiet.plan, "release");
+  const again = stepDrive(quiet.state, { type: "electric" });
+  assert.equal(again.state.mode, "electric");
+  assert.equal(again.plan, "force-off");
 });
 
 test("a stale lockUntil of 50 does not block a press at soc 49", () => {
@@ -525,7 +531,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=53"), true);
+  assert.equal(app.includes("protocol.js?v=54"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -818,6 +824,8 @@ test("pedal byte 243 is floored and 242 is not", () => {
   assert.ok(decodePedal(243) >= 95);
   assert.ok(decodePedal(242) < 95);
   assert.equal(parseReply("41 49 F3").pedalPct, decodePedal(0xf3));
+  assert.ok(decodePedal(0xb2) < FLOOR_PCT);
+  assert.ok(decodePedal(0xb3) >= FLOOR_PCT);
   assert.equal(parseReply("41 49 00").pedalPct, 0);
   assert.equal(parseReply("41 49 00\r41 49 F3").pedalPct, decodePedal(0xf3));
   assert.equal(replySilent("41 49 F3"), false);
@@ -871,7 +879,7 @@ test("a 40 percent pedal and a one mile per hour line do not arm the stretch", (
     state = floorAssist(state, { type: "speed", speedKmh: kmh(prevMph), now: 0 }).state;
     return floorAssist(state, { type: "speed", speedKmh: kmh(actualMph), now: dt });
   };
-  assert.equal(FLOOR_PCT, 95);
+  assert.equal(FLOOR_PCT, 70);
   assert.equal(run(40, 30, 30.5).plan, "none");
   const armed = run(95, 30, 32);
   assert.equal(armed.plan, "engine");
@@ -897,12 +905,13 @@ test("a floored pedal behind the 11-second curve arms the engine", () => {
     return floorAssist(state, { type: "speed", speedKmh: kmh(actualMph), now: dt });
   };
   const floored = decodePedal(243);
-  assert.ok(floored >= 95);
-  assert.ok(decodePedal(242) < 95);
+  assert.ok(floored >= FLOOR_PCT);
+  assert.ok(decodePedal(178) < FLOOR_PCT);
+  assert.ok(decodePedal(179) >= FLOOR_PCT);
   const armed = run(floored, 10, 10, 1000);
   assert.equal(armed.plan, "engine");
   assert.equal(armed.state.active, true);
-  assert.equal(run(94, 10, 10, 1000).plan, "none");
+  assert.equal(run(69, 10, 10, 1000).plan, "none");
   assert.equal(run(floored, 10, 10, 4000).plan, "engine");
   assert.equal(run(floored, 10, 10, 4001).plan, "none");
   assert.equal(run(floored, 65, 65, 1000).plan, "none");
@@ -971,6 +980,49 @@ test("Battery needs a pack above 48 and Battery Reserve above 22, and a greyed b
   assert.equal(electricBlocked({ soc: 49, boost: false }), false);
   assert.equal(electricBlocked({ soc: 21.9, boost: true }), true);
   assert.equal(electricBlocked({ soc: 22, boost: true }), false);
+});
+
+test("a floored pedal above 70 lets Battery Mode go and the bus stays quiet until 65", () => {
+  const base = { armed: true, canRun: true, pedalPct: 84, mph: 10, rpm: 900, soc: 60 };
+  const first = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0 }));
+  assert.equal(first.plan, "release");
+  assert.equal(first.state.on, true);
+  const second = stepAccel(first.state, Object.assign({}, base, { now: 1000 }));
+  assert.equal(second.plan, "none");
+  assert.equal(second.state.on, true);
+  const early = stepAccel(second.state, Object.assign({}, base, { now: 9000 }));
+  assert.equal(early.plan, "none");
+  const back = stepAccel(second.state, Object.assign({}, base, { now: 11000, mph: 66 }));
+  assert.equal(back.plan, "battery");
+  assert.equal(back.state.on, false);
+});
+
+test("a pedal under the floor ends the quiet hold and Reserve never engages", () => {
+  const base = { armed: true, canRun: true, pedalPct: 84, mph: 20, rpm: 900, soc: 60 };
+  const first = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0 }));
+  const second = stepAccel(first.state, Object.assign({}, base, { now: 1000 }));
+  const lifted = stepAccel(second.state, Object.assign({}, base, { now: 12000, pedalPct: 40 }));
+  assert.equal(lifted.plan, "battery");
+  const reserve = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0, armed: true, canRun: false, pedalPct: 84 }));
+  assert.equal(reserve.plan, "none");
+  assert.equal(reserve.state.on, false);
+  const spent = stepAccel(first.state, Object.assign({}, base, { now: 11000, mph: 66, soc: 40 }));
+  assert.equal(spent.plan, "none");
+  assert.equal(spent.state.on, true);
+});
+
+test("a page reload re-attaches to the live adapter and puts no mode on the bus", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  assert.equal(app.includes("resumeLive();"), true);
+  const fn = app.slice(app.indexOf("async function resumeLive"), app.indexOf("function disconnect()"));
+  assert.equal(fn.includes("getLiveDevice"), true);
+  assert.equal(fn.includes("if (!next || userGone || device) return;"), true);
+  assert.equal(fn.includes("await attach(next)"), true);
+  // The drive starts empty, so the re-attach path has no mode to re-assert.
+  assert.equal(app.includes("function loadDrive()"), true);
+  const load = app.slice(app.indexOf("function loadDrive"), app.indexOf("function loadTrip"));
+  assert.equal(load.includes('mode: "off"'), true);
+  assert.equal(load.includes('previousPlan: "none"'), true);
 });
 
 test("a floored poll asks speed and pedal before the other PIDs", () => {
@@ -1336,7 +1388,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
-  assert.equal(page.includes('id="app-version">64'), true);
+  assert.equal(page.includes('id="app-version">65'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1534,9 +1586,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-64"), true);
-  assert.equal(sw.includes("/js/app.js?v=58"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=53"), true);
+  assert.equal(sw.includes("voltpanel-65"), true);
+  assert.equal(sw.includes("/js/app.js?v=59"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=54"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
