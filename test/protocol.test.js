@@ -1274,7 +1274,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
   assert.equal(app.includes("startRun.ran !== true && asserted"), true);
-  assert.equal(page.includes('id="app-version">61'), true);
+  assert.equal(page.includes('id="app-version">62'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1469,8 +1469,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-61"), true);
-  assert.equal(sw.includes("/js/app.js?v=55"), true);
+  assert.equal(sw.includes("voltpanel-62"), true);
+  assert.equal(sw.includes("/js/app.js?v=56"), true);
   assert.equal(sw.includes("/js/protocol.js?v=52"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));

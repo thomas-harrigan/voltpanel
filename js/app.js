@@ -14,7 +14,6 @@ import {
   holdRefused,
   kilowatts,
   quietPlan,
-  restorePhase,
   milesPerHour,
   onHoldRefused,
   packLine,
@@ -301,7 +300,17 @@ function applyShot(shot) {
 }
 
 function loadDrive() {
-  const blank = {
+  try {
+    localStorage.removeItem("voltpanel.mode");
+    localStorage.removeItem("voltpanel.boost");
+    localStorage.removeItem("voltpanel.phase");
+    localStorage.removeItem("voltpanel.sustain");
+    localStorage.removeItem("voltpanel.lockUntil");
+    localStorage.removeItem("voltpanel.electric");
+  } catch {
+    /* private mode */
+  }
+  return {
     mode: "off",
     boost: false,
     phase: "battery",
@@ -310,28 +319,6 @@ function loadDrive() {
     previousPlan: "none",
     sustain: false,
   };
-  try {
-    let mode = localStorage.getItem("voltpanel.mode");
-    const legacy = localStorage.getItem("voltpanel.electric") === "1";
-    if (mode !== "off" && mode !== "electric" && mode !== "engine" && mode !== "cycle") {
-      mode = legacy ? "electric" : "off";
-    }
-    localStorage.removeItem("voltpanel.lockUntil");
-    localStorage.removeItem("voltpanel.electric");
-    const phase = restorePhase(mode, localStorage.getItem("voltpanel.phase"));
-    const opening = mode === "electric" || (mode === "cycle" && phase !== "engine") ? "force-off" : "none";
-    return {
-      mode,
-      boost: localStorage.getItem("voltpanel.boost") === "1",
-      phase,
-      soc: null,
-      lockUntil: null,
-      previousPlan: opening,
-      sustain: localStorage.getItem("voltpanel.sustain") === "1",
-    };
-  } catch {
-    return blank;
-  }
 }
 
 function loadTrip() {
@@ -371,21 +358,6 @@ function noteTripSample() {
   lastTripMph = mph;
   lastTripRpm = Number.isFinite(state.rpm) ? state.rpm : null;
   lastTripEngine = floorShowing();
-}
-
-function persistDrive() {
-  if (shotMode) return;
-  try {
-    localStorage.setItem("voltpanel.mode", drive.mode);
-    localStorage.setItem("voltpanel.boost", drive.boost ? "1" : "0");
-    if (drive.mode === "cycle") localStorage.setItem("voltpanel.phase", drive.phase === "engine" ? "engine" : "battery");
-    else localStorage.removeItem("voltpanel.phase");
-    localStorage.setItem("voltpanel.sustain", drive.sustain ? "1" : "0");
-    localStorage.removeItem("voltpanel.lockUntil");
-    localStorage.removeItem("voltpanel.electric");
-  } catch {
-    /* private mode */
-  }
 }
 
 function linked() {
@@ -561,7 +533,6 @@ function applyDrive(event) {
   if (engineSide && wasPhase !== "engine" && wasPlan === "force-off" && proofRpm === 0 && startRun.ran !== true && asserted) {
     clearOnce = true;
   }
-  persistDrive();
   driveEnact(finalPlan(result.plan), event.type !== "soc");
   paintModes();
 }
