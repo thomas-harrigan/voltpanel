@@ -112,6 +112,7 @@ function cloneDrive(state) {
     lockUntil: numeric(row.lockUntil) ? row.lockUntil : null,
     previousPlan: previous === "force-off" || previous === "force-on" || previous === "release" ? previous : "none",
     highRun: numeric(row.highRun) && row.highRun > 0 ? row.highRun : 0,
+    spent: row.spent === true,
   };
 }
 
@@ -157,6 +158,7 @@ function stepSoc(next) {
       next.mode = "off";
       next.phase = "battery";
       next.previousPlan = "none";
+      next.spent = true;
       return { state: next, plan: "none" };
     }
     next.phase = "battery";
@@ -210,6 +212,7 @@ export function stepDrive(state, event) {
     }
     next.mode = "electric";
     next.phase = "battery";
+    next.spent = false;
     return finish(next, "force-off");
   }
   if (kind === "engine") {
@@ -231,6 +234,7 @@ export function stepDrive(state, event) {
     }
     next.mode = "electric";
     next.phase = "battery";
+    next.spent = false;
     return finish(next, "force-off");
   }
   if (kind === "cycle") {
@@ -697,19 +701,19 @@ export function stepAccel(state, event) {
   const now = typeof e.now === "number" && Number.isFinite(e.now) ? e.now : 0;
   const pedal = typeof e.pedalPct === "number" && Number.isFinite(e.pedalPct) ? e.pedalPct : null;
   const mph = typeof e.mph === "number" && Number.isFinite(e.mph) ? e.mph : null;
-  const rpm = typeof e.rpm === "number" && Number.isFinite(e.rpm) ? e.rpm : null;
   const soc = typeof e.soc === "number" && Number.isFinite(e.soc) ? e.soc : null;
   const held = pedal != null && pedal >= FLOOR_PCT;
-  const room = soc == null || soc > holdFloor(false);
+  // The clock is wall time from the release, because the PCM may never start the
+  // engine at all. A spent pack does not get Battery Mode back on its own.
+  const room = e.spent !== true && (soc == null || soc > holdFloor(false));
   if (!row.on) {
     if (e.armed === true && e.canRun === true) {
       row.on = true;
-      row.since = null;
+      row.since = now;
       return { state: row, plan: "release" };
     }
     return { state: row, plan: "none" };
   }
-  if (rpm != null && rpm > 0 && row.since == null) row.since = now;
   const done = (mph != null && mph >= FLOOR_TOP_MPH) || !held;
   const ran = row.since != null && now - row.since >= ACCEL_RUN_MS;
   if (done && ran && room && e.canRun !== false) {

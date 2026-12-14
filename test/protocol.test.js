@@ -531,7 +531,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=54"), true);
+  assert.equal(app.includes("protocol.js?v=55"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1025,6 +1025,46 @@ test("a page reload re-attaches to the live adapter and puts no mode on the bus"
   assert.equal(load.includes('previousPlan: "none"'), true);
 });
 
+test("the ten seconds is wall time from the release, not engine running", () => {
+  const base = { armed: true, canRun: true, pedalPct: 84, mph: 20, soc: 60 };
+  const first = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0 }));
+  assert.equal(first.plan, "release");
+  assert.equal(first.state.since, 0);
+  const early = stepAccel(first.state, Object.assign({}, base, { now: 9999, pedalPct: 40 }));
+  assert.equal(early.plan, "none");
+  // The PCM never started the engine, and the wall clock still ran out.
+  const later = stepAccel(first.state, Object.assign({}, base, { now: 10000, pedalPct: 40 }));
+  assert.equal(later.plan, "battery");
+});
+
+test("a spent pack keeps Battery Mode off through regen until the driver presses it", () => {
+  const held = stepDrive(drive({ mode: "electric", phase: "battery", soc: 60, previousPlan: "force-off" }), { type: "soc", soc: 60 });
+  const dropped = stepDrive(held.state, { type: "soc", soc: 48 });
+  assert.equal(dropped.state.spent, true);
+  assert.equal(dropped.state.mode, "off");
+  const regened = stepDrive(dropped.state, { type: "soc", soc: 70 });
+  assert.equal(regened.state.mode, "off");
+  assert.equal(regened.plan, "none");
+  assert.equal(regened.state.spent, true);
+  const pressed = stepDrive(regened.state, { type: "electric" });
+  assert.equal(pressed.state.spent, false);
+  assert.equal(pressed.state.mode, "electric");
+  assert.equal(pressed.plan, "force-off");
+  const reserve = stepDrive(dropped.state, { type: "boost" });
+  assert.equal(reserve.state.spent, false);
+  assert.equal(reserve.state.boost, true);
+});
+
+test("a spent pack does not get Battery Mode back from the accel hold", () => {
+  const base = { armed: true, canRun: true, pedalPct: 84, mph: 66, soc: 60 };
+  const first = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0 }));
+  const blocked = stepAccel(first.state, Object.assign({}, base, { now: 11000, spent: true }));
+  assert.equal(blocked.plan, "none");
+  assert.equal(blocked.state.on, true);
+  const open = stepAccel(first.state, Object.assign({}, base, { now: 11000, spent: false }));
+  assert.equal(open.plan, "battery");
+});
+
 test("a floored poll asks speed and pedal before the other PIDs", () => {
   const rows = [
     ["7DF", "01 0C", "rpm"],
@@ -1388,7 +1428,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
-  assert.equal(page.includes('id="app-version">65'), true);
+  assert.equal(page.includes('id="app-version">66'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1586,9 +1626,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-65"), true);
-  assert.equal(sw.includes("/js/app.js?v=59"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=54"), true);
+  assert.equal(sw.includes("voltpanel-66"), true);
+  assert.equal(sw.includes("/js/app.js?v=60"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=55"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);

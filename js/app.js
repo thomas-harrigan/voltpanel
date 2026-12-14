@@ -45,7 +45,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=54";
+} from "./protocol.js?v=55";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -441,9 +441,9 @@ function stepAccelRun(now) {
     now,
     pedalPct: floor.pedalKnown === true ? floor.pedalPct : null,
     mph: milesPerHour(state.speedKmh),
-    rpm: proofRpm,
     soc: state.soc,
-    armed: floor.active === true && canRun,
+    spent: drive.spent === true,
+    armed: floor.active === true && canRun && drive.spent !== true,
     canRun,
   });
   accel = stepped.state;
