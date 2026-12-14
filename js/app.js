@@ -31,6 +31,7 @@ import {
   emptyFloor,
   emptyStart,
   floorAssist,
+  floorWhy,
   startAssist,
   floorBus,
   floorCommandsEngine,
@@ -41,7 +42,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=52";
+} from "./protocol.js?v=53";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +82,7 @@ let discardNext = false;
 let askFuel = true;
 let askPedal = true;
 let floor = emptyFloor();
+let floorMark = null;
 let startRun = emptyStart();
 let lastTripEngine = false;
 let waiters = [];
@@ -273,6 +275,28 @@ function paintLive() {
   paintGauge("rpm", state.rpm);
   paintEconomy(economy(state));
   paintModes();
+  paintFloor();
+}
+
+// The floor diagnostic reads the last speed sample the curve actually saw, so the
+// numbers on the sheet are the numbers that decided whether the engine went on.
+function floorPedalText(why) {
+  if (!why || why.pedalPct == null) return "no reading";
+  return `${Math.round(why.pedalPct)}% of ${FLOOR_PCT}%`;
+}
+
+function floorSpeedText(why) {
+  if (!why || why.mph == null) return "—";
+  if (why.expectedMph == null) return `${Math.round(why.mph)} mph`;
+  return `${Math.round(why.mph)} of ${Math.round(why.expectedMph)} mph`;
+}
+
+function paintFloor() {
+  const why = floorMark;
+  setText($("floor-why"), why ? why.label : "Waiting for speed");
+  setText($("floor-pedal"), floorPedalText(why));
+  setText($("floor-speed"), floorSpeedText(why));
+  setText($("floor-reserve"), drive.boost ? (drive.soc == null ? "On" : `On at ${Math.round(drive.soc)}%`) : "Off");
 }
 
 function applyShot(shot) {
@@ -391,6 +415,9 @@ function keptPlan() {
 }
 
 function syncFloor(event) {
+  if (event && event.type === "speed") {
+    floorMark = floorWhy(floor, Object.assign({}, event, { boost: drive.boost, soc: drive.soc }));
+  }
   const stepped = floorAssist(floor, event);
   floor = stepped.state;
   return stepped.plan;
@@ -659,6 +686,7 @@ function onLinkDrop(next) {
   asserted = false;
   busKind = "none";
   floor = emptyFloor();
+  floorMark = null;
   askPedal = true;
   lastTripEngine = false;
   promptSeen = false;
@@ -822,6 +850,7 @@ async function openSession() {
   askFuel = true;
   askPedal = true;
   floor = emptyFloor();
+  floorMark = null;
   startRun = emptyStart();
   lastTripEngine = false;
   header = "";
@@ -1032,6 +1061,7 @@ function disconnect() {
   busKind = "none";
   forceOnRejected = false;
   floor = emptyFloor();
+  floorMark = null;
   askPedal = true;
   lastTripEngine = false;
   clearProof();

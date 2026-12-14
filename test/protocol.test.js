@@ -41,6 +41,7 @@ import {
   tripStep,
   emptyFloor,
   floorAssist,
+  floorWhy,
   floorBus,
   floorCommandsEngine,
   floorFace,
@@ -524,7 +525,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=52"), true);
+  assert.equal(app.includes("protocol.js?v=53"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -910,6 +911,55 @@ test("a floored pedal behind the 11-second curve arms the engine", () => {
   assert.equal(held.state.active, true);
 });
 
+test("the floor readout names the gate that stopped the engine-on frame", () => {
+  const kmh = (mph) => mph / 0.621371;
+  const say = (row, event) => floorWhy(row, Object.assign({ now: 1000 }, event)).why;
+  const blank = floorDown(emptyFloor(), 100);
+  assert.equal(say(emptyFloor(), { type: "speed", speedKmh: kmh(10) }), "noPedal");
+  assert.equal(say(floorDown(emptyFloor(), 40), { type: "speed", speedKmh: kmh(10) }), "pedal");
+  assert.equal(say(blank, { type: "speed" }), "noSpeed");
+  assert.equal(say(blank, { type: "speed", speedKmh: kmh(10) }), "first");
+  assert.equal(say(floorAssist(blank, { type: "speed", speedKmh: kmh(10), now: 0 }).state, { type: "speed", speedKmh: kmh(10), now: 6000 }), "gap");
+  assert.equal(say(floorAssist(blank, { type: "speed", speedKmh: kmh(70), now: 0 }).state, { type: "speed", speedKmh: kmh(70), now: 1000 }), "top");
+  assert.equal(say(floorAssist(blank, { type: "speed", speedKmh: kmh(10), now: 0 }).state, { type: "speed", speedKmh: kmh(40), now: 1000 }), "fast");
+  const armed = floorAssist(floorDown(emptyFloor(), 100), { type: "speed", speedKmh: kmh(10), now: 0 });
+  assert.equal(say(armed.state, { type: "speed", speedKmh: kmh(10), now: 1000 }), "armed");
+  assert.equal(say(floorAssist(blank, { type: "refused", now: 500 }).state, { type: "speed", speedKmh: kmh(10), now: 1000 }), "refused");
+  assert.equal(say(armed.state, { type: "speed", speedKmh: kmh(10), now: 1000, boost: true, soc: 30 }), "reserve");
+  assert.equal(say(armed.state, { type: "speed", speedKmh: kmh(10), now: 1000, boost: true, soc: 22 }), "armed");
+  assert.equal(say(armed.state, { type: "speed", speedKmh: kmh(10), now: 1000, boost: true }), "reserve");
+});
+
+test("the floor readout agrees with the plan floorAssist returns", () => {
+  const kmh = (mph) => mph / 0.621371;
+  const run = (pedal, prevMph, actualMph, dt = 1000) => {
+    let state = floorDown(emptyFloor(), pedal);
+    state = floorAssist(state, { type: "speed", speedKmh: kmh(prevMph), now: 0 }).state;
+    const stepped = floorAssist(state, { type: "speed", speedKmh: kmh(actualMph), now: dt });
+    const why = floorWhy(state, { type: "speed", speedKmh: kmh(actualMph), now: dt, boost: false, soc: 50 });
+    return { stepped, why };
+  };
+  const floored = decodePedal(243);
+  for (const [pedal, prevMph, actualMph, dt] of [
+    [floored, 10, 10, 1000],
+    [94, 10, 10, 1000],
+    [floored, 10, 10, 4000],
+    [floored, 10, 10, 4001],
+    [floored, 65, 65, 1000],
+    [floored, 10, 40, 1000],
+    [floored, 30, 32, 1000],
+    [floored, 30, 40, 1000],
+  ]) {
+    const { stepped, why } = run(pedal, prevMph, actualMph, dt);
+    assert.equal(why.why === "armed", stepped.plan === "engine", `${pedal} ${prevMph} -> ${actualMph} in ${dt}ms`);
+  }
+  const first = run(floored, 10, 10, 1000);
+  assert.equal(first.why.why, "armed");
+  assert.ok(first.why.expectedMph > first.why.mph);
+  assert.ok(Math.abs(floorWhy(emptyFloor(), { type: "speed", speedKmh: 16, now: 0 }).mph - 16 * 0.621371) < 1e-9);
+  assert.equal(floorWhy(emptyFloor(), { type: "speed", speedKmh: null, now: 0 }).mph, null);
+});
+
 test("a floored poll asks speed and pedal before the other PIDs", () => {
   const rows = [
     ["7DF", "01 0C", "rpm"],
@@ -1274,7 +1324,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
   assert.equal(app.includes("startRun.ran !== true && asserted"), true);
-  assert.equal(page.includes('id="app-version">62'), true);
+  assert.equal(page.includes('id="app-version">63'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1469,9 +1519,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-62"), true);
-  assert.equal(sw.includes("/js/app.js?v=56"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=52"), true);
+  assert.equal(sw.includes("voltpanel-63"), true);
+  assert.equal(sw.includes("/js/app.js?v=57"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=53"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);

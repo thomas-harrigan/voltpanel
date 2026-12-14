@@ -479,6 +479,14 @@ export function milesPerHour(speedKmh) {
 export const FLOOR_PCT = 95;
 export const FLOOR_HOLD_MS = 10000;
 export const START_HOLD_MS = 10000;
+export const FLOOR_GAP_MS = 4000;
+export const FLOOR_TOP_MPH = 65;
+
+// Constant power, not a straight line: 60 mph lands at 11.0 s, so expected speed is sqrt(prev² + 2kt) with k = 60² / (2×11).
+export function curveMph(prevMph, dtSeconds) {
+  const k = (60 * 60) / (2 * 11);
+  return Math.sqrt((prevMph * prevMph) + (2 * k * dtSeconds));
+}
 
 export function emptyStart() {
   return { until: 0, stopped: false, seen: false, caught: false, ran: false };
@@ -590,9 +598,8 @@ export function floorAssist(state, event) {
     row.samples += 1;
     if (prevMph != null && typeof prevAt === "number" && Number.isFinite(prevAt) && mph != null && !row.blocked) {
       const dtSeconds = (now - prevAt) / 1000;
-      if (dtSeconds > 0 && dtSeconds <= 4 && prevMph < 65) {
-        const k = (60 * 60) / (2 * 11);
-        const expectedMph = Math.sqrt((prevMph * prevMph) + (2 * k * dtSeconds));
+      if (dtSeconds > 0 && dtSeconds <= FLOOR_GAP_MS / 1000 && prevMph < FLOOR_TOP_MPH) {
+        const expectedMph = curveMph(prevMph, dtSeconds);
         if (Math.round(mph * 100) < Math.round(expectedMph * 100)) {
           if (!row.active) row.t0 = now;
           row.active = true;
@@ -605,6 +612,63 @@ export function floorAssist(state, event) {
   }
   if (row.active && now >= row.t0 + FLOOR_HOLD_MS && !row.held) row.active = false;
   return { state: row, plan: row.active ? "engine" : "none" };
+}
+
+// The gate that stopped a floored pedal, named in the order floorAssist runs them.
+// Pass the row from before the step and the same speed event, so the numbers here
+// are the numbers floorAssist used.
+export const FLOOR_WHY = {
+  armed: "Armed",
+  refused: "Refused, lift the pedal",
+  noPedal: "No pedal reading",
+  pedal: "Pedal not floored",
+  noSpeed: "No speed reading",
+  first: "First speed sample",
+  gap: "Speed gap over 4 s",
+  top: "Over 65 mph",
+  fast: "Ahead of the curve",
+  reserve: "Held by Battery Reserve",
+};
+
+export function floorWhy(row, event) {
+  const r = Object.assign(emptyFloor(), row || {});
+  const e = event || {};
+  const now = typeof e.now === "number" && Number.isFinite(e.now) ? e.now : 0;
+  const hasSpeed = typeof e.speedKmh === "number" && Number.isFinite(e.speedKmh);
+  const mph = milesPerHour(hasSpeed ? e.speedKmh : null);
+  const prevMph = milesPerHour(r.prevKmh);
+  let dt = null;
+  let expectedMph = null;
+  if (hasSpeed && prevMph != null && typeof r.prevAt === "number" && Number.isFinite(r.prevAt)) {
+    const seconds = (now - r.prevAt) / 1000;
+    if (seconds > 0) {
+      dt = seconds;
+      expectedMph = curveMph(prevMph, seconds);
+    }
+  }
+  const down = floorDown(r);
+  const held = e.boost === true && !(numeric(e.soc) && e.soc <= 22);
+  let why = "armed";
+  if (r.blocked === true) why = "refused";
+  else if (r.pedalKnown !== true) why = "noPedal";
+  else if (!down) why = "pedal";
+  else if (!hasSpeed) why = "noSpeed";
+  else if (prevMph == null) why = "first";
+  else if (dt == null || dt > FLOOR_GAP_MS / 1000) why = "gap";
+  else if (prevMph >= FLOOR_TOP_MPH) why = "top";
+  else if (!(Math.round(mph * 100) < Math.round(expectedMph * 100))) why = "fast";
+  else if (held) why = "reserve";
+  return {
+    why,
+    label: FLOOR_WHY[why],
+    pedalPct: r.pedalKnown === true ? r.pedalPct : null,
+    mph,
+    prevMph,
+    expectedMph,
+    dt,
+    blocked: r.blocked === true,
+    active: r.active === true,
+  };
 }
 
 // Full pack, engine turning, and almost no current. A parked 100% at 0 rpm does not set it.
