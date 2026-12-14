@@ -28,6 +28,7 @@ import {
   tripStep,
   writePlan,
   holdGate,
+  electricBlocked,
   emptyFloor,
   emptyStart,
   floorAssist,
@@ -154,11 +155,10 @@ function floorShowing() {
   return !shotMode && (packLatched || (floor.active && floorCommandsEngine(drive.boost, drive.soc)));
 }
 
-// Engine mode is a watch-only selection: the car runs the engine on its own, so
-// the bus logic must not treat it as an active mode. Only Electric and Cycle put
-// a hold or a refusal expectation on the bus.
+// Battery is the only mode that puts a hold on the bus. Engine and Cycle are gone,
+// so nothing else expects a hold or a refusal from the car.
 function modeSelected() {
-  return drive.mode === "electric" || drive.mode === "cycle";
+  return drive.mode === "electric";
 }
 
 function chargeStable() {
@@ -179,24 +179,24 @@ function resetLinkGate() {
   clearOnce = false;
 }
 
+// Battery needs a pack above 48% and Battery Reserve above 22%. A button greys out
+// while the pack is too low to start it, and a greyed button sends nothing.
+function setModeBlocked(btn, blocked) {
+  if (blocked) btn.setAttribute("aria-disabled", "true");
+  else btn.removeAttribute("aria-disabled");
+}
+
 function paintModes() {
   const face = floorFace(drive.mode, drive.phase, floorShowing());
-  const cycle = face.cycle;
-  const electricOn = face.electric;
-  const engineOn = face.engine;
-  const electricBtn = $("electric");
-  electricBtn.classList.toggle("on", electricOn);
-  electricBtn.setAttribute("aria-pressed", electricOn ? "true" : "false");
-  electricBtn.removeAttribute("aria-disabled");
-  const engineBtn = $("engine");
-  engineBtn.classList.toggle("on", engineOn);
-  engineBtn.setAttribute("aria-pressed", engineOn ? "true" : "false");
-  const cycleBtn = $("cycle");
-  cycleBtn.classList.toggle("on", cycle);
-  cycleBtn.setAttribute("aria-pressed", cycle ? "true" : "false");
+  const batteryOn = face.electric;
+  const batteryBtn = $("electric");
+  batteryBtn.classList.toggle("on", batteryOn);
+  batteryBtn.setAttribute("aria-pressed", batteryOn ? "true" : "false");
+  setModeBlocked(batteryBtn, electricBlocked({ soc: state.soc, boost: false }));
   const boostBtn = $("boost");
   boostBtn.classList.toggle("on", !!drive.boost);
   boostBtn.setAttribute("aria-pressed", drive.boost ? "true" : "false");
+  setModeBlocked(boostBtn, electricBlocked({ soc: state.soc, boost: true }));
 }
 
 function bindDepression(btn) {
@@ -463,8 +463,7 @@ function driveEnact(plan, stopHold) {
     quietOn();
     return;
   }
-  const modeWantsOn = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
-  if (command === "force-on" && plan !== "force-on" && !modeWantsOn) {
+  if (command === "force-on" && plan !== "force-on") {
     enact("force-on", true, stopHold);
     return;
   }
@@ -552,16 +551,16 @@ function enact(plan, fromFloor, stopHold) {
 
 function applyDrive(event) {
   drive.soc = state.soc;
-  const wasPlan = drive.previousPlan;
-  const wasPhase = drive.phase;
   const result = stepDrive(drive, event);
   drive = result.state;
-  const engineSide = drive.mode === "engine" || (drive.mode === "cycle" && drive.phase === "engine");
-  if (engineSide && wasPhase !== "engine" && wasPlan === "force-off" && proofRpm === 0 && startRun.ran !== true && asserted) {
-    clearOnce = true;
-  }
   driveEnact(finalPlan(result.plan), event.type !== "soc");
   paintModes();
+}
+
+function pressMode(type) {
+  const btn = $(type);
+  if (btn && btn.getAttribute("aria-disabled") === "true") return;
+  press(type);
 }
 
 function press(type) {
@@ -1374,11 +1373,9 @@ function boot() {
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", closeSettings);
   $("scrim").addEventListener("click", closeSettings);
-  $("electric").addEventListener("click", () => press("electric"));
-  $("engine").addEventListener("click", () => press("engine"));
-  $("cycle").addEventListener("click", () => press("cycle"));
-  $("boost").addEventListener("click", () => press("boost"));
-  for (const key of ["electric", "engine", "cycle", "boost"]) bindDepression($(key));
+  $("electric").addEventListener("click", () => pressMode("electric"));
+  $("boost").addEventListener("click", () => pressMode("boost"));
+  for (const key of ["electric", "boost"]) bindDepression($(key));
   $("diag").addEventListener("click", openCodes);
   $("diag").addEventListener("contextmenu", (event) => event.preventDefault());
   bindDepression($("diag"));

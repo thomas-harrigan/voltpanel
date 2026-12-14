@@ -960,6 +960,19 @@ test("the floor readout agrees with the plan floorAssist returns", () => {
   assert.equal(floorWhy(emptyFloor(), { type: "speed", speedKmh: null, now: 0 }).mph, null);
 });
 
+test("Battery needs a pack above 48 and Battery Reserve above 22, and a greyed button sends nothing", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const paint = app.slice(app.indexOf("function paintModes"), app.indexOf("function bindDepression"));
+  assert.equal(paint.includes("electricBlocked({ soc: state.soc, boost: false })"), true);
+  assert.equal(paint.includes("electricBlocked({ soc: state.soc, boost: true })"), true);
+  const press = app.slice(app.indexOf("function pressMode"), app.indexOf("function press(type)"));
+  assert.equal(press.includes('aria-disabled') , true);
+  assert.equal(electricBlocked({ soc: 48.9, boost: false }), true);
+  assert.equal(electricBlocked({ soc: 49, boost: false }), false);
+  assert.equal(electricBlocked({ soc: 21.9, boost: true }), true);
+  assert.equal(electricBlocked({ soc: 22, boost: true }), false);
+});
+
 test("a floored poll asks speed and pedal before the other PIDs", () => {
   const rows = [
     ["7DF", "01 0C", "rpm"],
@@ -1323,8 +1336,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), true);
-  assert.equal(app.includes("startRun.ran !== true && asserted"), true);
-  assert.equal(page.includes('id="app-version">63'), true);
+  assert.equal(page.includes('id="app-version">64'), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   assert.equal(enact.includes("quietOn()"), true);
@@ -1417,12 +1429,15 @@ test("the start window and the floored curve send engine-on in every mode", () =
   assert.equal(refusedOn.includes('syncFloor({ type: "refused"'), true);
 });
 
-test("engine mode is watch-only and takes the same no-mode path on the bus", () => {
+test("engine and cycle are gone from the app, and Battery is the only selected mode", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const fn = app.slice(app.indexOf("function modeSelected"), app.indexOf("function chargeStable"));
   assert.equal(fn.includes('drive.mode === "engine"'), false);
   assert.equal(fn.includes('drive.mode === "electric"'), true);
-  assert.equal(fn.includes('drive.mode === "cycle"'), true);
+  assert.equal(fn.includes('drive.mode === "cycle"'), false);
+  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.equal(page.includes('id="engine"'), false);
+  assert.equal(page.includes('id="cycle"'), false);
   // The wire gate was already silent for engine mode; the app state now matches it.
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 900, previousRpm: 900 }), "none");
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", rpm: 0 }), "none");
@@ -1519,8 +1534,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-63"), true);
-  assert.equal(sw.includes("/js/app.js?v=57"), true);
+  assert.equal(sw.includes("voltpanel-64"), true);
+  assert.equal(sw.includes("/js/app.js?v=58"), true);
   assert.equal(sw.includes("/js/protocol.js?v=53"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
