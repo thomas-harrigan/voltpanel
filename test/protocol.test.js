@@ -1470,7 +1470,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">69'), true);
+  assert.equal(page.includes('id="app-version">70'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1673,8 +1673,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-69"), true);
-  assert.equal(sw.includes("/js/app.js?v=63"), true);
+  assert.equal(sw.includes("voltpanel-70"), true);
+  assert.equal(sw.includes("/js/app.js?v=64"), true);
   assert.equal(sw.includes("/js/protocol.js?v=58"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1696,6 +1696,18 @@ test("background listeners do not drop the hold", () => {
   assert.equal(holdNow.includes('gate === "release"'), true);
   assert.equal(sw.includes("/icon.png?v=1"), true);
   assert.equal(sw.includes("/icon.svg"), false);
+});
+
+test("the none path stays quiet and never releases a hold Battery Mode still wants", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
+  const none = gate.slice(gate.indexOf('if (command === "none")'), gate.indexOf('if (command === "force-on"'));
+  // Battery Mode re-evaluates on every poll, and linkCommand returns none whenever the
+  // rpm row is dark or a stop follows a crank. A release on this path interleaves with
+  // the engine-off hold and puts force-off, release, force-off on the bus.
+  assert.equal(none.includes("quietOn()"), true);
+  assert.equal(none.includes("handBack()"), false);
+  assert.equal(none.includes("busKind ==="), false);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {

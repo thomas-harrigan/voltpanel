@@ -490,11 +490,9 @@ function driveEnact(plan, stopHold) {
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
   if (command === "none") {
-    // The app has stopped wanting a forced state. If one is still on the bus,
-    // release it once and go quiet, so the override does not sit on the HPCM
-    // until the diagnostic session times out or the car is restarted.
-    if (busKind === "on" || busKind === "off") handBack();
-    else quietOn();
+    // No frame goes out here. Battery Mode re-evaluates on every poll, and a release
+    // on this path interleaves with the engine-off hold.
+    quietOn();
     return;
   }
   if (command === "force-on" && plan !== "force-on") {
