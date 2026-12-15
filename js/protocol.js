@@ -778,9 +778,14 @@ export function linkCommand(input) {
   // under Reserve, so a stop or a crank there cannot put the engine-on frame on the bus.
   const starting = row.boost === true ? false : row.starting === true;
   if (starting) return "force-on";
+  const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
+  // A release plan hands the car back whatever the app put on the bus, and no mode
+  // selected is no reason to keep an override: the engine-on frame from the start
+  // window would otherwise sit in the computer until the car is restarted. Battery Mode
+  // keeps its hold, and Engine Mode keeps its own, so neither is released here.
+  if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";
   if (mode === "off") return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
-  const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
   if (holdOn) return "none";
   if (row.latched === true) return "none";
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;

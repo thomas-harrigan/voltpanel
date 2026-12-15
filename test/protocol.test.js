@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=59"), true);
+  assert.equal(app.includes("protocol.js?v=60"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1446,7 +1446,7 @@ test("Cycle's engine side sends no mode frame", () => {
     plan: "force-on",
     rpm: 200,
   }), "none");
-  assert.equal(linkCommand({ mode: "off", plan: "release", rpm: 2400 }), "none");
+  assert.equal(linkCommand({ mode: "off", plan: "release", rpm: 2400 }), "release");
   // stretch is no longer an input: the floored curve cannot put the engine-on frame out.
   assert.equal(linkCommand({
     mode: "cycle",
@@ -1508,7 +1508,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">71'), true);
+  assert.equal(page.includes('id="app-version">72'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1707,9 +1707,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-71"), true);
-  assert.equal(sw.includes("/js/app.js?v=65"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=59"), true);
+  assert.equal(sw.includes("voltpanel-72"), true);
+  assert.equal(sw.includes("/js/app.js?v=66"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=60"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1742,6 +1742,26 @@ test("the none path stays quiet and never releases a hold Battery Mode still wan
   assert.equal(none.includes("quietOn()"), true);
   assert.equal(none.includes("handBack()"), false);
   assert.equal(none.includes("busKind ==="), false);
+});
+
+test("no mode selected still hands the car back when the app leaves a forced state", () => {
+  // The start window puts the engine-on frame on the bus. With no mode pressed the plan
+  // is release, and the wire gate used to answer none, so the override sat in the
+  // computer until the car was restarted.
+  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "release");
+  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: false, rpm: 0, previousRpm: 0 }), "release");
+  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: true, rpm: 200 }), "force-on");
+  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, rpm: 900 }), "none");
+  // Battery Mode keeps its hold: a release there interleaves with the engine-off hold.
+  assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "none");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "none");
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
+  assert.equal(final.includes('busKind === "on"'), true);
+  const src = readFileSync(new URL("../js/protocol.js", import.meta.url), "utf8");
+  const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
+  assert.equal(link.includes('row.plan === "release" && mode !== "electric" && !holdOn'), true);
+  assert.ok(link.indexOf('row.plan === "release"') < link.indexOf('if (mode === "off") return "none";'));
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {
