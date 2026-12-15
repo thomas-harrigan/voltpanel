@@ -36,7 +36,6 @@ import {
   stepAccel,
   emptyAccel,
   startAssist,
-  floorBus,
   floorCommandsEngine,
   floorFace,
   linkCommand,
@@ -45,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=55";
+} from "./protocol.js?v=58";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -143,7 +142,7 @@ let wakeLock = null;
 let socWindow = [];
 let linkReadyAt = 0;
 let packLatched = false;
-let clearOnce = false;
+let handedBack = false;
 let stayReported = null;
 let audioCtx = null;
 let audioOsc = null;
@@ -179,7 +178,7 @@ function resetLinkGate() {
   socWindow = [];
   linkReadyAt = 0;
   packLatched = false;
-  clearOnce = false;
+  handedBack = false;
 }
 
 // Battery needs a pack above 48% and Battery Reserve above 22%. A button greys out
@@ -426,15 +425,10 @@ function syncFloor(event) {
   return stepped.plan;
 }
 
-function stretchOn() {
-  // While the accel release holds, the bus stays quiet: no engine-on frame goes out.
-  if (accel.on) return false;
-  return floorBus(floor.active ? "engine" : "none", drive.boost, drive.soc) === "force-on";
-}
-
-// Above the floor and behind the 0-65 curve the engine has to come on, so Battery Mode
-// lets go and nothing is sent until 65 mph or a pedal under the floor. Battery Mode then
-// comes back on its own after ten seconds of engine running.
+// The floored curve never puts the engine-on frame on the bus. While the pedal is at or
+// above 70% behind the 0-65 curve, Battery Mode lets go: one release, then no mode, and
+// the car accelerates on its own. Ten seconds after the pedal comes off the floor, and
+// only above the 48% floor, Battery Mode comes back and holds the engine off again.
 function stepAccelRun(now) {
   const canRun = floorCommandsEngine(drive.boost, state.soc);
   const stepped = stepAccel(accel, {
@@ -455,6 +449,8 @@ function stepAccelRun(now) {
     return true;
   }
   if (stepped.plan === "battery") {
+    // Flooring is done and ten seconds have passed above the floor. Battery Mode comes
+    // back and holds the engine off again.
     drive.mode = "electric";
     drive.phase = "battery";
     drive.previousPlan = "none";
@@ -480,24 +476,25 @@ function driveEnact(plan, stopHold) {
   const now = Date.now();
   const started = startAssist(startRun, { rpm: proofRpm, previousRpm, now });
   startRun = started.state;
-  const stretch = stretchOn();
-  if (clearOnce && proofRpm !== 0) clearOnce = false;
   const command = linkCommand({
     mode: drive.mode,
     phase: drive.phase,
     plan,
+    boost: drive.boost === true,
     latched: packLatched,
-    stretch,
     starting: started.plan === "force-on",
     ran: startRun.ran === true,
-    clear: clearOnce,
     rpm: proofRpm,
     previousRpm,
     samples: socWindow,
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
   if (command === "none") {
-    quietOn();
+    // The app has stopped wanting a forced state. If one is still on the bus,
+    // release it once and go quiet, so the override does not sit on the HPCM
+    // until the diagnostic session times out or the car is restarted.
+    if (busKind === "on" || busKind === "off") handBack();
+    else quietOn();
     return;
   }
   if (command === "force-on" && plan !== "force-on") {
@@ -518,6 +515,7 @@ function considerOn(forceNow) {
   dropBus("hold");
   dropBus("release");
   busKind = "on";
+  handedBack = false;
   if (queue.some((item) => item.tag === "on")) return;
   lastOn = now;
   asserted = false;
@@ -543,10 +541,27 @@ function considerHold(forceNow, stopHold) {
   dropBus("on");
   dropBus("release");
   busKind = "off";
+  handedBack = false;
   if (queue.some((job) => job.tag === "hold")) return;
   lastHold = now;
   asserted = true;
   for (const cmd of holdCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "hold");
+}
+
+// One release frame, then silence. The app never leaves a forced state sitting on the
+// bus: the HPCM gets control back now, instead of waiting out the diagnostic session
+// timeout or a restart of the car.
+function handBack() {
+  dropBus("on");
+  dropBus("hold");
+  asserted = false;
+  busKind = "none";
+  drive.previousPlan = "none";
+  if (handedBack) return;
+  handedBack = true;
+  if (!linked()) return;
+  if (queue.some((job) => job.tag === "release")) return;
+  for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
 }
 
 function enact(plan, fromFloor, stopHold) {
@@ -561,28 +576,8 @@ function enact(plan, fromFloor, stopHold) {
     return;
   }
   if (plan === "release") {
-    if (stretchOn()) {
-      quietOn();
-      return;
-    }
-    if (!clearOnce || !linked()) {
-      if (modeSelected()) return;
-      asserted = false;
-      busKind = "none";
-      drive.previousPlan = "none";
-      dropBus("on");
-      dropBus("hold");
-      dropBus("release");
-      return;
-    }
-    clearOnce = false;
-    asserted = false;
-    busKind = "none";
-    drive.previousPlan = "none";
-    dropBus("on");
-    dropBus("hold");
-    if (queue.some((job) => job.tag === "release")) return;
-    for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
+    if (modeSelected()) return;
+    handBack();
   }
 }
 
@@ -939,17 +934,17 @@ function onReply(job, text, timedOut) {
   if (job.tag === "hold" && !timedOut && holdRefused(text)) {
     queue = onHoldRefused(queue, false).queue;
     if (modeSelected()) applyDrive({ type: "refuse" });
-    else if (stretchOn()) driveEnact(finalPlan("force-on"));
-    else enact(finalPlan("release"));
+    else handBack();
     paintLive();
     return;
   }
   if (job.tag === "on" && !timedOut && holdRefused(text)) {
+    // The car turned the engine-on frame down. Stop asking and hand control back.
+    // The app never retries a command the car has refused.
     forceOnRejected = true;
     queue = queue.filter((item) => item.tag !== "on");
     syncFloor({ type: "refused", now: Date.now() });
-    if (modeSelected() || stretchOn()) driveEnact(finalPlan("force-on"));
-    else enact(finalPlan("release"));
+    handBack();
     paintLive();
     return;
   }
@@ -1059,6 +1054,7 @@ async function attach(next) {
   socWindow = [];
   linkReadyAt = Date.now();
   packLatched = false;
+  handedBack = false;
   driveEnact(finalPlan(keptPlan()));
   if (!modeSelected() && !queue.some((job) => job.tag === "release")) {
     for (const cmd of attachRelease(drive)) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");

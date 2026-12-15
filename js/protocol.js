@@ -140,6 +140,15 @@ export function restorePhase(mode, saved) {
 function stepSoc(next) {
   const soc = next.soc;
   if (next.boost) {
+    // Battery Reserve at or below 22% lets go the same way Battery Mode lets go at 48:
+    // no mode on the bus, and the car runs its own way. It never forces the engine on.
+    if (numeric(soc) && soc <= 22) {
+      next.mode = "off";
+      next.phase = "battery";
+      next.previousPlan = "none";
+      next.spent = true;
+      return { state: next, plan: "none" };
+    }
     next.mode = "electric";
     next.phase = "battery";
     return finish(next, "force-off");
@@ -421,8 +430,10 @@ export function forceOnCommands() {
   };
 }
 
+// The release needs the session alive to be accepted, so it carries the same
+// TesterPresent the two holds carry.
 export function releaseCommands() {
-  return ["ATSH 7E1", RELEASE];
+  return ["ATSH 7E1", TESTER, RELEASE];
 }
 
 // Engine mode above 22% is the engine-off hold in stepDrive. This plan stays empty.
@@ -504,16 +515,16 @@ export function curveMph(prevMph, dtSeconds) {
 }
 
 export function emptyStart() {
-  return { until: 0, stopped: false, seen: false, caught: false, ran: false };
+  return { until: 0, stopped: false, seen: false, caught: false, ran: false, fired: false };
 }
 
-// The first stopped sample on a link, rpm leaving 0, or the first sample still
-// in the crank band starts the clock. The clock does not put a mode frame on
-// the bus. ran stays set after two samples at or above 400, including after
-// rpm returns to 0. A later crank inside that clock does not start the 10
-// seconds over. Rpm 0 or a missed reading does not end it early. A crank still
-// turning at 10 seconds stays on the clock until the engine catches or rpm
-// returns to 0.
+// The engine is forced on exactly once per link, for ten seconds, when the app first
+// connects. The first stopped sample, rpm leaving 0, or the first sample still in the
+// crank band starts that clock. Nothing re-arms it: a later stop, a later crank, or
+// Battery Mode coming back does not start the ten seconds over. ran stays set after two
+// samples at or above 400, including after rpm returns to 0. Rpm 0 or a missed reading
+// does not end the clock early. A crank still turning at ten seconds stays on it until
+// the engine catches or rpm returns to 0.
 export function startAssist(state, event) {
   const row = Object.assign(emptyStart(), state || {});
   const now = event && typeof event.now === "number" && Number.isFinite(event.now) ? event.now : 0;
@@ -534,6 +545,7 @@ export function startAssist(state, event) {
   }
   if (armed && now >= row.until) row.until = 0;
   if (rpm == null) return { state: row, plan: "none" };
+  if (row.fired === true) return { state: row, plan: "none" };
   const firstLook = !row.seen;
   const firstCrank = firstLook && rpm > 0 && rpm < 400;
   const firstStop = firstLook && rpm === 0;
@@ -541,6 +553,7 @@ export function startAssist(state, event) {
   if (firstStop || firstCrank || (row.stopped && rpm > 0)) {
     row.stopped = rpm === 0;
     row.caught = false;
+    row.fired = true;
     row.until = now + START_HOLD_MS;
     return { state: row, plan: "force-on" };
   }
@@ -687,14 +700,14 @@ export function floorWhy(row, event) {
 }
 
 export function emptyAccel() {
-  return { on: false, since: null };
+  return { on: false, since: null, idle: null };
 }
 
-// Above the floor and behind the 0-65 curve the engine has to come on. Battery Mode
-// lets go, the bus goes quiet, and the car starts the engine by itself; no mode frame
-// goes out. Silence holds until 65 mph or a pedal under the floor. Battery Mode then
-// comes back on its own, but only after ten seconds of engine running, and only while
-// the pack is above the Battery floor. Battery Reserve never engages the engine.
+// The floored curve never puts the engine-on frame on the bus. While the pedal is at or
+// above 70% behind the 0-65 curve, Battery Mode lets go and the app releases and sends
+// no mode. The ten seconds runs from the pedal coming off the floor, not from the arm.
+// A spent pack does not get Battery Mode back on its own, and neither does a pack at or
+// under the 48% floor: there the app stays silent until the driver presses it again.
 export function stepAccel(state, event) {
   const row = Object.assign(emptyAccel(), state || {});
   const e = event || {};
@@ -703,22 +716,24 @@ export function stepAccel(state, event) {
   const mph = typeof e.mph === "number" && Number.isFinite(e.mph) ? e.mph : null;
   const soc = typeof e.soc === "number" && Number.isFinite(e.soc) ? e.soc : null;
   const held = pedal != null && pedal >= FLOOR_PCT;
-  // The clock is wall time from the release, because the PCM may never start the
-  // engine at all. A spent pack does not get Battery Mode back on its own.
   const room = e.spent !== true && (soc == null || soc > holdFloor(false));
   if (!row.on) {
     if (e.armed === true && e.canRun === true) {
       row.on = true;
       row.since = now;
+      row.idle = null;
       return { state: row, plan: "release" };
     }
     return { state: row, plan: "none" };
   }
-  const done = (mph != null && mph >= FLOOR_TOP_MPH) || !held;
-  const ran = row.since != null && now - row.since >= ACCEL_RUN_MS;
-  if (done && ran && room && e.canRun !== false) {
+  if (held) row.idle = null;
+  else if (row.idle == null) row.idle = now;
+  const top = mph != null && mph >= FLOOR_TOP_MPH;
+  const settled = row.idle != null && now - row.idle >= ACCEL_RUN_MS;
+  if ((settled || top) && room) {
     row.on = false;
     row.since = null;
+    row.idle = null;
     return { state: row, plan: "battery" };
   }
   return { state: row, plan: "none" };
@@ -748,24 +763,23 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// The engine-on frame is the hold that runs the engine as a generator. The
-// ten-second start window and the floored accel curve send it in every mode,
-// including no mode, and it is reasserted about every two seconds while the
-// hold is open. A selected mode alone sends nothing: Engine mode, Cycle's
-// engine side at 48%, and a latched pack stay silent, because the car runs
-// Mountain Mode on its own. Electric and Cycle's battery side send engine-off.
-// Leaving that hold without a release keeps the override up until the session
-// times out. One release, only while rpm is still 0, only when the caller
-// marks that first leave, and only before the engine has caught, hands the
-// computer back. After the catch the same leave sends nothing. A 0 that
-// follows a crank sample sends nothing.
+// The engine-on frame goes out exactly once per link, from the ten-second start window
+// when the app first connects, and never under Battery Reserve. Nothing else forces the
+// engine on: the floored curve and every low-battery condition release and send no mode.
+// A selected mode alone sends nothing but its own hold. Electric sends engine-off, and a
+// latched pack stays silent because the car runs Mountain Mode on its own. Leaving a
+// forced state always releases, so one release frame hands the computer back instead of
+// letting the override sit on the bus until the session times out. A 0 that follows a
+// crank sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
-  if (row.starting === true || row.stretch === true) return "force-on";
+  // Battery Reserve never engages the engine. The ten-second start window is skipped
+  // under Reserve, so a stop or a crank there cannot put the engine-on frame on the bus.
+  const starting = row.boost === true ? false : row.starting === true;
+  if (starting) return "force-on";
   if (mode === "off") return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
-  if (row.ran !== true && row.clear === true && rpm === 0) return "release";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
   if (holdOn) return "none";
   if (row.latched === true) return "none";
@@ -777,17 +791,13 @@ export function linkCommand(input) {
   return "force-off";
 }
 
-// Battery Reserve keeps the mode already on the bus until the pack is at 22% or below.
-// Any other flat floor sends the same Engine On frame Engine mode sends.
+// May the floored curve run? Battery Reserve never runs it and never forces the engine
+// on, so the answer there is always no. Battery Mode runs the curve only above the 48%
+// floor; at or under that floor the app releases and sends no mode. An unknown charge
+// reading is not under the floor, so it still passes.
 export function floorCommandsEngine(boost, soc) {
-  if (!boost) return true;
-  return numeric(soc) && soc <= 22;
-}
-
-export function floorBus(plan, boost, soc) {
-  if (plan !== "engine") return null;
-  if (!floorCommandsEngine(boost, soc)) return null;
-  return "force-on";
+  if (boost) return false;
+  return !(numeric(soc) && soc <= holdFloor(false));
 }
 
 // While the last pedal is floored, this tick asks speed, then pedal, then one other PID.
