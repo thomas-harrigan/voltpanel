@@ -788,6 +788,14 @@ export function linkCommand(input) {
   if (desired !== "force-off") return "none";
   if (rpm == null) return "none";
   if (rpm === 0 && holdGate(row.previousRpm, rpm) === "release") return "none";
+  // A start in progress gets no engine-off. 1-399 is the engine turning over, and ran
+  // stays set after an earlier catch, so a restart crank would otherwise still be cut.
+  // Force-off sent while the engine is starting cuts that start, and an unfinished start
+  // is the latch that only a key cycle clears.
+  if (rpm > 0 && rpm < 400) return "none";
+  // The engine has to have caught before the app asks for it off: ran is two consecutive
+  // samples at or above 400, and only then may the engine-off hold go out.
+  if (row.ran !== true) return "none";
   return "force-off";
 }
 
