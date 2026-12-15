@@ -1508,7 +1508,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">72'), true);
+  assert.equal(page.includes('id="app-version">73'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1707,8 +1707,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-72"), true);
-  assert.equal(sw.includes("/js/app.js?v=66"), true);
+  assert.equal(sw.includes("voltpanel-73"), true);
+  assert.equal(sw.includes("/js/app.js?v=67"), true);
   assert.equal(sw.includes("/js/protocol.js?v=60"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1757,11 +1757,38 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "none");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
-  assert.equal(final.includes('busKind === "on"'), true);
+  assert.equal(final.includes('busKind !== "none"'), true);
+  assert.equal(final.includes('busKind === "on"'), false);
+  assert.equal(final.includes("if (modeSelected()) return fallback;"), true);
   const src = readFileSync(new URL("../js/protocol.js", import.meta.url), "utf8");
   const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
   assert.equal(link.includes('row.plan === "release" && mode !== "electric" && !holdOn'), true);
   assert.ok(link.indexOf('row.plan === "release"') < link.indexOf('if (mode === "off") return "none";'));
+});
+
+test("letting go of a hold releases it, and disconnect always releases", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  // Manual off and the 48% floor both leave the mode empty with a hold on the bus. The
+  // car runs on its own computer, so the app hands control back instead of letting the
+  // engine-off frame sit there until the car is restarted.
+  const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
+  assert.equal(final.includes('busKind !== "none" && fallback !== "force-off"'), true);
+  const letGo = app.slice(app.indexOf("async function letGo"), app.indexOf("function disconnect()"));
+  assert.equal(letGo.includes("handBack()"), true);
+  assert.equal(letGo.includes("clearQueue()"), true);
+  assert.equal(letGo.includes("disconnect()"), true);
+  assert.equal(letGo.includes("lettingGo"), true);
+  assert.equal(letGo.includes("Date.now() + 2500"), true);
+  assert.ok(letGo.indexOf("handBack()") < letGo.indexOf("disconnect()"));
+  // The release flush owns the bus: a late reply must not re-assert over it.
+  const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
+  assert.equal(gate.includes("if (lettingGo) return;"), true);
+  assert.ok(gate.indexOf("if (lettingGo) return;") < gate.indexOf("packLatched = unusedPack"));
+  assert.equal(app.includes("|| reconnecting) letGo();"), true);
+  assert.equal(app.includes("|| reconnecting) disconnect();"), false);
+  // driveEnact, letGo, and the Connect button each guard, so a flush is never re-asserted
+  // over by a late reply and never raced by a connect.
+  assert.equal(app.split("if (lettingGo) return;").length - 1, 3);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {

@@ -143,6 +143,7 @@ let socWindow = [];
 let linkReadyAt = 0;
 let packLatched = false;
 let handedBack = false;
+let lettingGo = false;
 let stayReported = null;
 let audioCtx = null;
 let audioOsc = null;
@@ -395,6 +396,10 @@ function dropBus(tag) {
   queue = queue.filter((job) => job.tag !== tag);
 }
 
+// Whatever the app put on the bus, it takes back. With no mode selected the car runs on
+// its own computer, so a hold or a force-on left asserted is an override the driver never
+// asked for: one release, then silence. A selected mode keeps its own hold and is never
+// released here, which is what keeps the release off the Battery Mode hold.
 function finalPlan(fallback) {
   const quiet = quietPlan({
     mode: drive.mode,
@@ -406,7 +411,7 @@ function finalPlan(fallback) {
   });
   if (quiet !== "none") return quiet;
   if (modeSelected()) return fallback;
-  if (busKind === "on" && fallback !== "force-off" && fallback !== "force-on") return "release";
+  if (busKind !== "none" && fallback !== "force-off" && fallback !== "force-on") return "release";
   return fallback;
 }
 
@@ -468,6 +473,8 @@ function quietOn() {
 }
 
 function driveEnact(plan, stopHold) {
+  // The release flush owns the bus. A late reply must not re-assert over it.
+  if (lettingGo) return;
   packLatched = unusedPack(packLatched, {
     soc: state.soc,
     rpm: state.rpm,
@@ -1094,6 +1101,27 @@ async function resumeLive() {
   }
 }
 
+// Disconnect always releases. A hold or a force-on left on the bus stays in the computer
+// until the car is restarted, so the app hands control back before it drops the link: the
+// queued reads make way, the release goes out, and the link comes down once those frames
+// are written or two and a half seconds have passed.
+async function letGo() {
+  if (lettingGo) return;
+  lettingGo = true;
+  userGone = true;
+  try {
+    if (linked()) {
+      clearQueue();
+      handBack();
+      const deadline = Date.now() + 2500;
+      while ((busy || queue.some((job) => job.tag === "release")) && Date.now() < deadline) await wait(40);
+    }
+  } finally {
+    lettingGo = false;
+    disconnect();
+  }
+}
+
 function disconnect() {
   userGone = true;
   retryGen += 1;
@@ -1437,7 +1465,8 @@ function boot() {
   $("clear-codes").addEventListener("click", onClearCodes);
   bindReset();
   connectBtn.addEventListener("click", () => {
-    if ((device && device.gatt && device.gatt.connected) || reconnecting) disconnect();
+    if (lettingGo) return;
+    if ((device && device.gatt && device.gatt.connected) || reconnecting) letGo();
     else if (!bluetoothMissing()) {
       userGone = false;
       statusError = "";
