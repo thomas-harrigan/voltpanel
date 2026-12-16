@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=60";
+} from "./protocol.js?v=61";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -1003,6 +1003,9 @@ function onReply(job, text, timedOut) {
   if (parsed.current != null) state.current = parsed.current;
   if (state.voltage != null && state.current != null) state.kw = kilowatts(state.voltage, state.current);
   if (parsed.rpm != null || parsed.voltage != null || parsed.speedKmh != null) state.live = true;
+  // The engine stopped. The next time it catches with no mode selected, hand the
+  // HPCM back again. A running engine keeps the one release already sent.
+  if (proofRpm === 0 && !modeSelected()) handedBack = false;
   if (freshCharge(parsed.soc)) {
     state.soc = parsed.soc;
     noteCharge(parsed.soc);
