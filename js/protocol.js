@@ -786,9 +786,10 @@ export function linkCommand(input) {
   // release is asked for at a stop. A crank, and one running sample that has not
   // caught, send nothing. Battery Mode keeps its hold, and Engine Mode keeps its own.
   if (mode === "off") {
+    // Leaving the hold: stopped, or the engine is already running. A crank sends nothing.
+    const leaving = row.plan === "release" && (rpm === 0 || (rpm != null && rpm >= 400));
     const caught = row.ran === true && rpm != null && rpm >= 400;
-    const stoppedRelease = row.plan === "release" && rpm === 0;
-    if (caught || stoppedRelease) return "release";
+    if (leaving || caught) return "release";
     return "none";
   }
   if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";

@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=61";
+} from "./protocol.js?v=62";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -497,8 +497,10 @@ function driveEnact(plan, stopHold) {
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
   if (command === "none") {
-    // No frame goes out here. Battery Mode re-evaluates on every poll, and a release
-    // on this path interleaves with the engine-off hold.
+    // Battery Mode is still on. A gauge poll is not the driver letting go, so the
+    // hold mark stays. Clearing it here is why turning Battery Mode off, and the
+    // 48% let-go, never send the return. MyVoltControl remembers the hold the same way.
+    if (modeSelected()) return;
     quietOn();
     return;
   }

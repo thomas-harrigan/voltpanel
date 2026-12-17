@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=61"), true);
+  assert.equal(app.includes("protocol.js?v=62"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1445,7 +1445,7 @@ test("Cycle's engine side sends no mode frame", () => {
     plan: "force-on",
     rpm: 200,
   }), "none");
-  assert.equal(linkCommand({ mode: "off", plan: "release", rpm: 2400 }), "none");
+  assert.equal(linkCommand({ mode: "off", plan: "release", rpm: 2400 }), "release");
   assert.equal(linkCommand({ mode: "off", plan: "release", ran: true, rpm: 2400 }), "release");
   // stretch is no longer an input: the floored curve cannot put the engine-on frame out.
   assert.equal(linkCommand({
@@ -1508,7 +1508,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">74'), true);
+  assert.equal(page.includes('id="app-version">75'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1710,9 +1710,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-74"), true);
-  assert.equal(sw.includes("/js/app.js?v=68"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=61"), true);
+  assert.equal(sw.includes("voltpanel-75"), true);
+  assert.equal(sw.includes("/js/app.js?v=69"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=62"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1742,7 +1742,7 @@ test("the none path stays quiet and never releases a hold Battery Mode still wan
   // Battery Mode re-evaluates on every poll, and linkCommand returns none whenever the
   // rpm row is dark or a stop follows a crank. A release on this path interleaves with
   // the engine-off hold and puts force-off, release, force-off on the bus.
-  assert.equal(none.includes("quietOn()"), true);
+  assert.ok(none.indexOf("modeSelected()") < none.indexOf("quietOn()"));
   assert.equal(none.includes("handBack()"), false);
   assert.equal(none.includes("busKind ==="), false);
 });
@@ -1750,7 +1750,7 @@ test("the none path stays quiet and never releases a hold Battery Mode still wan
 test("no mode selected still hands the car back when the app leaves a forced state", () => {
   // A dark row sends nothing from the start window. A release plan with no mode
   // selected still hands the car back during that window.
-  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "none");
+  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "release");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: false, rpm: 0, previousRpm: 0 }), "release");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: true, rpm: 200 }), "none");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: true, rpm: 0 }), "none");
@@ -1773,7 +1773,7 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
   assert.equal(link.includes('row.plan === "release" && mode !== "electric" && !holdOn'), true);
   assert.ok(link.indexOf('if (mode === "off")') < link.indexOf('row.plan === "release" && mode !== "electric"'));
-  assert.ok(link.includes("row.plan === \"release\" && rpm === 0"));
+  assert.ok(link.includes("row.plan === \"release\" && (rpm === 0 || (rpm != null && rpm >= 400))"));
   assert.ok(link.includes("row.ran === true && rpm != null && rpm >= 400"));
 });
 
