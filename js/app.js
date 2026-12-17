@@ -39,12 +39,13 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
+  hardRun,
   unusedPack,
   pollTick,
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=62";
+} from "./protocol.js?v=63";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -97,6 +98,7 @@ let asserted = false;
 let busKind = "none";
 let forceOnRejected = false;
 let lastOn = 0;
+let lastRelease = 0;
 let proofRpm = null;
 let previousRpm = null;
 let rpmMisses = 0;
@@ -489,6 +491,7 @@ function driveEnact(plan, stopHold) {
     plan,
     boost: drive.boost === true,
     latched: packLatched,
+    soc: state.soc,
     starting: started.plan === "force-on",
     ran: startRun.ran === true,
     rpm: proofRpm,
@@ -564,8 +567,15 @@ function handBack() {
   asserted = false;
   busKind = "none";
   drive.previousPlan = "none";
-  if (handedBack) return;
+  // One return is enough after a normal catch. A hard run with neither button
+  // pressed keeps the return going, on the same two-second spacing as the hold,
+  // until the rpm falls or the pack is no longer above the floor.
+  const again = hardRun({ mode: drive.mode, boost: drive.boost, soc: state.soc, rpm: proofRpm });
+  const now = Date.now();
+  if (handedBack && !again) return;
+  if (again && now - lastRelease < 2000) return;
   handedBack = true;
+  lastRelease = now;
   if (!linked()) return;
   if (queue.some((job) => job.tag === "release")) return;
   for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");

@@ -757,6 +757,18 @@ export function unusedPack(latched, sample) {
   return on;
 }
 
+// The car fills hard near this rpm when the pack is actually low. Above the 48% floor,
+// with neither button pressed, that rpm is not the car's own fill.
+export const HARD_RUN_RPM = 4000;
+
+export function hardRun(row) {
+  const item = row || {};
+  const mode = item.mode === "electric" || item.mode === "engine" || item.mode === "cycle" ? item.mode : "off";
+  if (mode !== "off" || item.boost === true) return false;
+  if (!(numeric(item.soc) && item.soc > holdFloor(false))) return false;
+  return numeric(item.rpm) && item.rpm >= HARD_RUN_RPM;
+}
+
 function desiredHold(mode, phase) {
   if (mode === "engine" || (mode === "cycle" && phase === "engine")) return "force-on";
   if (mode === "electric" || mode === "cycle") return "force-off";
@@ -787,9 +799,10 @@ export function linkCommand(input) {
   // caught, send nothing. Battery Mode keeps its hold, and Engine Mode keeps its own.
   if (mode === "off") {
     // Leaving the hold: stopped, or the engine is already running. A crank sends nothing.
+    // A hard run above the floor, with neither button pressed, is the same return.
     const leaving = row.plan === "release" && (rpm === 0 || (rpm != null && rpm >= 400));
     const caught = row.ran === true && rpm != null && rpm >= 400;
-    if (leaving || caught) return "release";
+    if (leaving || caught || hardRun(row)) return "release";
     return "none";
   }
   if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";

@@ -49,6 +49,7 @@ import {
   freshCharge,
   decodePedal,
   linkCommand,
+  hardRun,
   emptyStart,
   startAssist,
   START_HOLD_MS,
@@ -539,7 +540,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=62"), true);
+  assert.equal(app.includes("protocol.js?v=63"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1508,10 +1509,12 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">75'), true);
+  assert.equal(page.includes('id="app-version">76'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
+  assert.equal(handBack.includes("hardRun("), true);
+  assert.equal(handBack.includes("now - lastRelease < 2000"), true);
   assert.equal(app.includes("if (proofRpm === 0 && !modeSelected()) handedBack = false;"), true);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
@@ -1710,9 +1713,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-75"), true);
-  assert.equal(sw.includes("/js/app.js?v=69"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=62"), true);
+  assert.equal(sw.includes("voltpanel-76"), true);
+  assert.equal(sw.includes("/js/app.js?v=70"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=63"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1761,6 +1764,14 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   // A crank, and one running sample that has not caught, still send nothing.
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, ran: true, rpm: 200 }), "none");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, ran: false, rpm: 900 }), "none");
+  // Neither button pressed, pack still above the floor, engine filling hard: the return.
+  assert.equal(hardRun({ mode: "off", soc: 80, rpm: 4000 }), true);
+  assert.equal(linkCommand({ mode: "off", plan: "none", soc: 80, rpm: 4000, ran: false }), "release");
+  assert.equal(hardRun({ mode: "off", soc: 80, rpm: 3999 }), false);
+  assert.equal(hardRun({ mode: "off", soc: 48, rpm: 4500 }), false);
+  assert.equal(hardRun({ mode: "off", soc: 20, rpm: 4500 }), false);
+  assert.equal(hardRun({ mode: "electric", soc: 80, rpm: 4500 }), false);
+  assert.equal(linkCommand({ mode: "off", plan: "none", soc: 20, rpm: 4500, ran: false }), "none");
   // Battery Mode keeps its hold: a release there interleaves with the engine-off hold.
   assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "none");
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "none");
