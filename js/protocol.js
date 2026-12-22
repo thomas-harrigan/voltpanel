@@ -766,23 +766,27 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// The engine-on frame goes out from the ten-second start window when the app first
-// connects, never under Battery Reserve, and from the Engine Mode hold, which is
-// re-asserted every two seconds for as long as the button is pressed, at every rpm
-// and every charge level. Nothing else forces the engine on: the floored curve and
-// every low-battery condition release and send no mode. A selected mode alone sends
-// nothing but its own hold. Electric sends engine-off, and a latched pack stays
-// silent because the car runs Mountain Mode on its own. Leaving a forced state
-// always releases, so one release frame hands the computer back instead of letting
-// the override sit on the bus until the session times out. A 0 that follows a crank
-// sample sends nothing.
+// The engine-on frame goes out from the ten-second start window only when a mode is
+// selected, never under Battery Reserve and never on a dark row, and from the Engine
+// Mode hold, which is re-asserted every two seconds for as long as the button is
+// pressed, at every rpm and every charge level. A dark row sends no engine-on frame:
+// the frame latches in the HPCM, and the car's own engine demand then answers Engine
+// Not Available until the diagnostic session ends, which outlives a key restart. The
+// car starts on its own, so a dark row has nothing to force. Nothing else forces the
+// engine on: the floored curve and every low-battery condition release and send no
+// mode. A selected mode alone sends nothing but its own hold. Electric sends
+// engine-off, and a latched pack stays silent because the car runs Mountain Mode on
+// its own. Leaving a forced state always releases, so one release frame hands the
+// computer back instead of letting the override sit on the bus until the session
+// times out. A 0 that follows a crank sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
-  // Battery Reserve never engages the engine. The ten-second start window is skipped
-  // under Reserve, so a stop or a crank there cannot put the engine-on frame on the bus.
+  // Battery Reserve never engages the engine, and neither does a dark row: the
+  // ten-second start window is skipped for both, so a stop or a crank there cannot
+  // put the engine-on frame on the bus. Only a selected mode takes the window's frame.
   const starting = row.boost === true ? false : row.starting === true;
-  if (starting) return "force-on";
+  if (starting && mode !== "off") return "force-on";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
   // A release plan hands the car back whatever the app put on the bus, and no mode
   // selected is no reason to keep an override: the engine-on frame from the start
