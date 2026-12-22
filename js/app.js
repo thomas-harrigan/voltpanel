@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=60";
+} from "./protocol.js?v=64";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -158,8 +158,9 @@ function floorShowing() {
   return !shotMode && (packLatched || (floor.active && floorCommandsEngine(drive.boost, drive.soc)));
 }
 
-// Battery is the only mode that puts a hold on the bus. Engine and Cycle are gone,
-// so nothing else expects a hold or a refusal from the car.
+// Battery is the only mode that puts an engine-off hold on the bus, and the only
+// selected mode here. Engine Mode holds the engine on through the wire gate, which
+// is a different path, and Cycle is gone.
 function modeSelected() {
   return drive.mode === "electric";
 }
@@ -180,6 +181,8 @@ function resetLinkGate() {
   linkReadyAt = 0;
   packLatched = false;
   handedBack = false;
+  // A refusal is about one link. A new link gets a new chance at the engine-on frame.
+  forceOnRejected = false;
 }
 
 // Battery needs a pack above 48% and Battery Reserve above 22%. A button greys out
@@ -200,6 +203,11 @@ function paintModes() {
   boostBtn.classList.toggle("on", !!drive.boost);
   boostBtn.setAttribute("aria-pressed", drive.boost ? "true" : "false");
   setModeBlocked(boostBtn, electricBlocked({ soc: state.soc, boost: true }));
+  // Engine Mode is never greyed: the engine holds at every charge level.
+  const engineBtn = $("engine");
+  const engineOn = drive.mode === "engine";
+  engineBtn.classList.toggle("on", engineOn);
+  engineBtn.setAttribute("aria-pressed", engineOn ? "true" : "false");
 }
 
 function bindDepression(btn) {
@@ -434,6 +442,8 @@ function syncFloor(event) {
 // above 70% behind the 0-65 curve, Battery Mode lets go: one release, then no mode, and
 // the car accelerates on its own. Ten seconds after the pedal comes off the floor, and
 // only above the 48% floor, Battery Mode comes back and holds the engine off again.
+// The curve belongs to Battery Mode: it never arms under Engine Mode, whose hold keeps
+// the engine on whatever the pedal does.
 function stepAccelRun(now) {
   const canRun = floorCommandsEngine(drive.boost, state.soc);
   const stepped = stepAccel(accel, {
@@ -442,7 +452,7 @@ function stepAccelRun(now) {
     mph: milesPerHour(state.speedKmh),
     soc: state.soc,
     spent: drive.spent === true,
-    armed: floor.active === true && canRun && drive.spent !== true,
+    armed: floor.active === true && canRun && drive.spent !== true && drive.mode !== "engine",
     canRun,
   });
   accel = stepped.state;
@@ -515,6 +525,9 @@ function driveEnact(plan, stopHold) {
 
 function considerOn(forceNow) {
   if (!linked()) return;
+  // The car turned the engine-on frame down on this link. The app never retries a
+  // command the car has refused, so the Engine Mode hold stays quiet until a new link.
+  if (forceOnRejected) return;
   const now = Date.now();
   if (!forceNow && now - lastOn < 2000) return;
   dropBus("hold");
@@ -602,6 +615,9 @@ function pressMode(type) {
 
 function press(type) {
   syncFloor({ type: "cancel", now: Date.now() });
+  // A button press ends any accel run the curve had going, so the curve cannot
+  // rewrite the mode that was just pressed.
+  accel = emptyAccel();
   drive.soc = state.soc;
   applyDrive({ type });
   paintLive();
@@ -1457,7 +1473,8 @@ function boot() {
   $("scrim").addEventListener("click", closeSettings);
   $("electric").addEventListener("click", () => pressMode("electric"));
   $("boost").addEventListener("click", () => pressMode("boost"));
-  for (const key of ["electric", "boost"]) bindDepression($(key));
+  $("engine").addEventListener("click", () => pressMode("engine"));
+  for (const key of ["electric", "boost", "engine"]) bindDepression($(key));
   $("diag").addEventListener("click", openCodes);
   $("diag").addEventListener("contextmenu", (event) => event.preventDefault());
   bindDepression($("diag"));

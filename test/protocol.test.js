@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=60"), true);
+  assert.equal(app.includes("protocol.js?v=64"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1295,6 +1295,7 @@ test("the start window holds engine-on and engine-off waits for the catch", () =
     ageMs: 5000,
   });
   assert.equal(afterRun, "force-off");
+  // Cycle's engine phase is an engine hold too: it goes out at every rpm, a stop included.
   const cycleEngine = linkCommand({
     mode: "cycle",
     phase: "engine",
@@ -1305,7 +1306,7 @@ test("the start window holds engine-on and engine-off waits for the catch", () =
     samples: [45, 45],
     ageMs: 5000,
   });
-  assert.equal(cycleEngine, "none");
+  assert.equal(cycleEngine, "force-on");
   assert.notEqual(cycleEngine, "release");
 });
 
@@ -1335,7 +1336,7 @@ test("no engine-off frame goes out before the catch, and none during any crank",
   assert.equal(app.includes("ran: startRun.ran === true"), true);
 });
 
-test("a selected mode sends no frame outside the start window and the accel curve", () => {
+test("a selected mode sends its hold, and the dark row sends nothing outside the start window", () => {
   const parked = linkCommand({
     mode: "engine",
     phase: "engine",
@@ -1367,7 +1368,7 @@ test("a selected mode sends no frame outside the start window and the accel curv
     starting: false,
     stretch: false,
     rpm: 0,
-  }), "none");
+  }), "force-on");
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "battery",
@@ -1426,26 +1427,26 @@ test("a selected mode sends no frame outside the start window and the accel curv
   assert.equal(START_HOLD_MS, 10000);
 });
 
-test("Cycle's engine side sends no mode frame", () => {
+test("Cycle's engine side holds the engine on", () => {
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "engine",
     plan: "force-on",
     rpm: 0,
-  }), "none");
+  }), "force-on");
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "engine",
     plan: "force-on",
     rpm: 2400,
     previousRpm: 2400,
-  }), "none");
+  }), "force-on");
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "engine",
     plan: "force-on",
     rpm: 200,
-  }), "none");
+  }), "force-on");
   assert.equal(linkCommand({ mode: "off", plan: "release", rpm: 2400 }), "release");
   // stretch is no longer an input: the floored curve cannot put the engine-on frame out.
   assert.equal(linkCommand({
@@ -1480,6 +1481,7 @@ test("Cycle's engine side sends no mode frame", () => {
     previousRpm: 0,
   }), "force-off");
   // clear is gone with the force-on release path; handBack() owns the release frame now.
+  // The engine hold ignores it either way.
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "engine",
@@ -1487,7 +1489,7 @@ test("Cycle's engine side sends no mode frame", () => {
     clear: true,
     rpm: 0,
     ran: false,
-  }), "none");
+  }), "force-on");
   assert.equal(linkCommand({
     mode: "cycle",
     phase: "engine",
@@ -1495,7 +1497,7 @@ test("Cycle's engine side sends no mode frame", () => {
     clear: true,
     rpm: 0,
     ran: true,
-  }), "none");
+  }), "force-on");
   // ran false: the engine never caught on this link, so no engine-off goes out.
   assert.equal(linkCommand({
     mode: "electric",
@@ -1508,7 +1510,7 @@ test("Cycle's engine side sends no mode frame", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">73'), true);
+  assert.equal(page.includes('id="app-version">77'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1579,12 +1581,20 @@ test("a car start holds engine-on for 10 seconds without a restart or a pause", 
   assert.equal(laterStop.plan, "none");
 });
 
-test("the start window sends engine-on in every mode, and nothing else does", () => {
+test("the start window sends engine-on in every mode, and Engine Mode holds it beyond", () => {
   for (const mode of ["off", "electric", "engine", "cycle"]) {
     assert.equal(linkCommand({ mode, phase: "battery", plan: "force-off", starting: true, rpm: 0 }), "force-on");
-    assert.notEqual(linkCommand({ mode, phase: "battery", plan: "force-off", starting: false, stretch: true, rpm: 0 }), "force-on");
-    assert.notEqual(linkCommand({ mode, phase: "battery", plan: "force-off", rpm: 900, previousRpm: 900 }), "force-on");
   }
+  // Outside the start window the dark row sends nothing and Electric sends its
+  // engine-off hold or nothing, while Engine Mode and Cycle's engine phase hold the
+  // engine on at every rpm.
+  assert.notEqual(linkCommand({ mode: "off", phase: "battery", plan: "force-off", starting: false, stretch: true, rpm: 0 }), "force-on");
+  assert.notEqual(linkCommand({ mode: "off", phase: "battery", plan: "force-off", rpm: 900, previousRpm: 900 }), "force-on");
+  assert.notEqual(linkCommand({ mode: "electric", phase: "battery", plan: "force-off", starting: false, stretch: true, rpm: 0 }), "force-on");
+  assert.notEqual(linkCommand({ mode: "electric", phase: "battery", plan: "force-off", rpm: 900, previousRpm: 900 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", starting: false, rpm: 0 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", starting: false, rpm: 900, previousRpm: 900 }), "force-on");
+  assert.equal(linkCommand({ mode: "cycle", phase: "engine", plan: "force-on", starting: false, rpm: 0 }), "force-on");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const onFn = app.slice(app.indexOf("function considerOn"), app.indexOf("function considerHold"));
   assert.equal(onFn.includes("forceOnCommands()"), true);
@@ -1598,24 +1608,75 @@ test("the start window sends engine-on in every mode, and nothing else does", ()
   assert.equal(refusedOn.includes('syncFloor({ type: "refused"'), true);
 });
 
-test("engine and cycle are gone from the app, and Battery is the only selected mode", () => {
+test("Engine Mode holds the engine on, and Battery is the only engine-off mode", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const fn = app.slice(app.indexOf("function modeSelected"), app.indexOf("function chargeStable"));
   assert.equal(fn.includes('drive.mode === "engine"'), false);
   assert.equal(fn.includes('drive.mode === "electric"'), true);
   assert.equal(fn.includes('drive.mode === "cycle"'), false);
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.equal(page.includes('id="engine"'), false);
+  assert.equal(page.includes('id="engine"'), true);
   assert.equal(page.includes('id="cycle"'), false);
-  // The wire gate was already silent for engine mode; the app state now matches it.
-  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 900, previousRpm: 900 }), "none");
-  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", rpm: 0 }), "none");
-  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-off", rpm: 0, previousRpm: 0 }), "none");
+  // The wire gate holds the engine on for Engine Mode at every rpm and on every plan
+  // but the toggle-off: a stop, a crank, and a low pack do not cut the hold.
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 900, previousRpm: 900 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 0, previousRpm: 0 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-on", rpm: 200, previousRpm: 0 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", rpm: 0 }), "force-on");
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "force-off", rpm: 0, previousRpm: 0 }), "force-on");
+  // Cycle's engine phase holds the same way.
+  assert.equal(linkCommand({ mode: "cycle", phase: "engine", plan: "force-on", rpm: 900 }), "force-on");
   const refusedHold = app.slice(app.indexOf('job.tag === "hold" && !timedOut'), app.indexOf('job.tag === "on" && !timedOut'));
   assert.equal(refusedHold.includes("if (modeSelected()) applyDrive({ type: \"refuse\" });"), true);
   const refusedOn = app.slice(app.indexOf('job.tag === "on" && !timedOut'), app.indexOf('job.tag === "rpm" && timedOut'));
   assert.equal(refusedOn.includes("handBack()"), true);
   assert.equal(refusedOn.includes("stretchOn()"), false);
+});
+
+test("the Engine Mode button holds the engine on and letting go hands the car back", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  // The button is wired like the other two, and it never greys out.
+  assert.equal(app.includes('$("engine").addEventListener("click", () => pressMode("engine"));'), true);
+  assert.equal(app.includes('for (const key of ["electric", "boost", "engine"]) bindDepression($(key));'), true);
+  const paint = app.slice(app.indexOf("function paintModes"), app.indexOf("function bindDepression"));
+  assert.equal(paint.includes('const engineOn = drive.mode === "engine";'), true);
+  assert.equal(paint.includes('engineBtn.classList.toggle("on", engineOn);'), true);
+  // Pressing any mode button ends the accel run, so the curve cannot rewrite the mode.
+  const press = app.slice(app.indexOf("function press(type)"), app.indexOf("function bluetoothMissing"));
+  assert.equal(press.includes("accel = emptyAccel();"), true);
+  // The floored curve never arms under Engine Mode.
+  const accel = app.slice(app.indexOf("function stepAccelRun"), app.indexOf("function quietOn"));
+  assert.equal(accel.includes('drive.mode !== "engine"'), true);
+  // A refused engine-on frame is not retried on the same link, and a new link resets it.
+  const on = app.slice(app.indexOf("function considerOn"), app.indexOf("function considerHold"));
+  assert.equal(on.includes("if (forceOnRejected) return;"), true);
+  const gate = app.slice(app.indexOf("function resetLinkGate"), app.indexOf("// Battery needs a pack above 48%"));
+  assert.equal(gate.includes("forceOnRejected = false;"), true);
+});
+
+test("Engine Mode clears Battery Reserve, and letting go sends the release", () => {
+  // Reserve on: pressing Engine Mode replaces the engine-off hold with the engine hold.
+  const reserve = stepDrive(drive({ soc: 40 }), { type: "boost" });
+  assert.equal(reserve.state.mode, "electric");
+  assert.equal(reserve.state.boost, true);
+  const engine = stepDrive(reserve.state, { type: "engine" });
+  assert.equal(engine.state.mode, "engine");
+  assert.equal(engine.state.phase, "engine");
+  assert.equal(engine.state.boost, false);
+  assert.equal(engine.plan, "force-on");
+  // The hold survives every charge reading while the button is pressed.
+  const low = stepDrive(engine.state, { type: "soc", soc: 15 });
+  assert.equal(low.state.mode, "engine");
+  assert.equal(low.plan, "force-on");
+  // Letting go: the mode empties with a release, and the car runs on its own computer.
+  const off = stepDrive(low.state, { type: "engine" });
+  assert.equal(off.state.mode, "off");
+  assert.equal(off.plan, "release");
+  assert.equal(linkCommand({ mode: off.state.mode, phase: off.state.phase, plan: off.plan, rpm: 900, previousRpm: 900 }), "release");
+  // Battery Mode from Engine Mode takes the bus to the engine-off hold.
+  const back = stepDrive(low.state, { type: "electric" });
+  assert.equal(back.state.mode, "electric");
+  assert.equal(back.plan, "force-off");
 });
 
 test("a full unused pack latches and a parked 100 percent at 0 rpm does not", () => {
@@ -1707,9 +1768,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-73"), true);
-  assert.equal(sw.includes("/js/app.js?v=67"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=60"), true);
+  assert.equal(sw.includes("voltpanel-77"), true);
+  assert.equal(sw.includes("/js/app.js?v=71"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=64"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1754,7 +1815,9 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, rpm: 900 }), "none");
   // Battery Mode keeps its hold: a release there interleaves with the engine-off hold.
   assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "none");
-  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "none");
+  // Engine Mode keeps its hold too: only the toggle-off, which empties the mode, sends
+  // the release. A release plan that still names Engine Mode cannot cut the hold.
+  assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "force-on");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
   assert.equal(final.includes('busKind !== "none"'), true);

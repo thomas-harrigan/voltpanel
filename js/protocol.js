@@ -232,6 +232,9 @@ export function stepDrive(state, event) {
     }
     next.mode = "engine";
     next.phase = "engine";
+    // The engine hold replaces the reserve hold. stepSoc would otherwise flip the
+    // mode back to electric on the next charge reading.
+    next.boost = false;
     return engineOn(next);
   }
   if (kind === "electric") {
@@ -763,14 +766,16 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// The engine-on frame goes out exactly once per link, from the ten-second start window
-// when the app first connects, and never under Battery Reserve. Nothing else forces the
-// engine on: the floored curve and every low-battery condition release and send no mode.
-// A selected mode alone sends nothing but its own hold. Electric sends engine-off, and a
-// latched pack stays silent because the car runs Mountain Mode on its own. Leaving a
-// forced state always releases, so one release frame hands the computer back instead of
-// letting the override sit on the bus until the session times out. A 0 that follows a
-// crank sample sends nothing.
+// The engine-on frame goes out from the ten-second start window when the app first
+// connects, never under Battery Reserve, and from the Engine Mode hold, which is
+// re-asserted every two seconds for as long as the button is pressed, at every rpm
+// and every charge level. Nothing else forces the engine on: the floored curve and
+// every low-battery condition release and send no mode. A selected mode alone sends
+// nothing but its own hold. Electric sends engine-off, and a latched pack stays
+// silent because the car runs Mountain Mode on its own. Leaving a forced state
+// always releases, so one release frame hands the computer back instead of letting
+// the override sit on the bus until the session times out. A 0 that follows a crank
+// sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
@@ -786,7 +791,9 @@ export function linkCommand(input) {
   if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";
   if (mode === "off") return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
-  if (holdOn) return "none";
+  // Engine Mode holds the engine on: the frame the start window sends, kept going for
+  // as long as the button is pressed. A crank, a stop, and a low pack do not cut it.
+  if (holdOn) return "force-on";
   if (row.latched === true) return "none";
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
   if (row.plan === "release" || desired == null) desired = desiredHold(mode, row.phase);
