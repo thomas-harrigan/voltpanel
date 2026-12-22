@@ -39,13 +39,12 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
-  hardRun,
   unusedPack,
   pollTick,
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=63";
+} from "./protocol.js?v=60";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -98,7 +97,6 @@ let asserted = false;
 let busKind = "none";
 let forceOnRejected = false;
 let lastOn = 0;
-let lastRelease = 0;
 let proofRpm = null;
 let previousRpm = null;
 let rpmMisses = 0;
@@ -491,7 +489,6 @@ function driveEnact(plan, stopHold) {
     plan,
     boost: drive.boost === true,
     latched: packLatched,
-    soc: state.soc,
     starting: started.plan === "force-on",
     ran: startRun.ran === true,
     rpm: proofRpm,
@@ -500,10 +497,8 @@ function driveEnact(plan, stopHold) {
     ageMs: linkReadyAt ? now - linkReadyAt : 0,
   });
   if (command === "none") {
-    // Battery Mode is still on. A gauge poll is not the driver letting go, so the
-    // hold mark stays. Clearing it here is why turning Battery Mode off, and the
-    // 48% let-go, never send the return. MyVoltControl remembers the hold the same way.
-    if (modeSelected()) return;
+    // No frame goes out here. Battery Mode re-evaluates on every poll, and a release
+    // on this path interleaves with the engine-off hold.
     quietOn();
     return;
   }
@@ -567,15 +562,8 @@ function handBack() {
   asserted = false;
   busKind = "none";
   drive.previousPlan = "none";
-  // One return is enough after a normal catch. A hard run with neither button
-  // pressed keeps the return going, on the same two-second spacing as the hold,
-  // until the rpm falls or the pack is no longer above the floor.
-  const again = hardRun({ mode: drive.mode, boost: drive.boost, soc: state.soc, rpm: proofRpm });
-  const now = Date.now();
-  if (handedBack && !again) return;
-  if (again && now - lastRelease < 2000) return;
+  if (handedBack) return;
   handedBack = true;
-  lastRelease = now;
   if (!linked()) return;
   if (queue.some((job) => job.tag === "release")) return;
   for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
@@ -1015,9 +1003,6 @@ function onReply(job, text, timedOut) {
   if (parsed.current != null) state.current = parsed.current;
   if (state.voltage != null && state.current != null) state.kw = kilowatts(state.voltage, state.current);
   if (parsed.rpm != null || parsed.voltage != null || parsed.speedKmh != null) state.live = true;
-  // The engine stopped. The next time it catches with no mode selected, hand the
-  // HPCM back again. A running engine keeps the one release already sent.
-  if (proofRpm === 0 && !modeSelected()) handedBack = false;
   if (freshCharge(parsed.soc)) {
     state.soc = parsed.soc;
     noteCharge(parsed.soc);

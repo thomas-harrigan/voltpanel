@@ -757,55 +757,35 @@ export function unusedPack(latched, sample) {
   return on;
 }
 
-// The car fills hard near this rpm when the pack is actually low. Above the 48% floor,
-// with neither button pressed, that rpm is not the car's own fill.
-export const HARD_RUN_RPM = 4000;
-
-export function hardRun(row) {
-  const item = row || {};
-  const mode = item.mode === "electric" || item.mode === "engine" || item.mode === "cycle" ? item.mode : "off";
-  if (mode !== "off" || item.boost === true) return false;
-  if (!(numeric(item.soc) && item.soc > holdFloor(false))) return false;
-  return numeric(item.rpm) && item.rpm >= HARD_RUN_RPM;
-}
-
 function desiredHold(mode, phase) {
   if (mode === "engine" || (mode === "cycle" && phase === "engine")) return "force-on";
   if (mode === "electric" || mode === "cycle") return "force-off";
   return "none";
 }
 
-// A dark row never sends the engine-on frame. That frame is not what makes a run hard,
-// and a hard run while driving is not the ten-second window. With no mode selected the
-// app still has to hand the HPCM back once the engine has caught, or a latched run
-// stays until the key is restarted. One release does that. It does not go out during
-// a crank, and it does not go out on a single running sample. Battery Reserve never
-// engages the engine. Nothing else forces the engine on: the floored curve and every
-// low-battery condition release and send no mode. A selected mode sends the engine-on
-// frame from the start window, and otherwise nothing but its own hold. Electric sends
-// engine-off, and a latched pack stays silent because the car runs Mountain Mode on
-// its own. A 0 that follows a crank sample sends nothing.
+// The engine-on frame goes out exactly once per link, from the ten-second start window
+// when the app first connects, and never under Battery Reserve. Nothing else forces the
+// engine on: the floored curve and every low-battery condition release and send no mode.
+// A selected mode alone sends nothing but its own hold. Electric sends engine-off, and a
+// latched pack stays silent because the car runs Mountain Mode on its own. Leaving a
+// forced state always releases, so one release frame hands the computer back instead of
+// letting the override sit on the bus until the session times out. A 0 that follows a
+// crank sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
   // Battery Reserve never engages the engine. The ten-second start window is skipped
-  // under Reserve, and a dark row sends nothing from that window.
+  // under Reserve, so a stop or a crank there cannot put the engine-on frame on the bus.
   const starting = row.boost === true ? false : row.starting === true;
-  if (starting && mode !== "off") return "force-on";
+  if (starting) return "force-on";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
-  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
-  // A dark row hands the HPCM back only once the engine has caught, or when a
-  // release is asked for at a stop. A crank, and one running sample that has not
-  // caught, send nothing. Battery Mode keeps its hold, and Engine Mode keeps its own.
-  if (mode === "off") {
-    // Leaving the hold: stopped, or the engine is already running. A crank sends nothing.
-    // A hard run above the floor, with neither button pressed, is the same return.
-    const leaving = row.plan === "release" && (rpm === 0 || (rpm != null && rpm >= 400));
-    const caught = row.ran === true && rpm != null && rpm >= 400;
-    if (leaving || caught || hardRun(row)) return "release";
-    return "none";
-  }
+  // A release plan hands the car back whatever the app put on the bus, and no mode
+  // selected is no reason to keep an override: the engine-on frame from the start
+  // window would otherwise sit in the computer until the car is restarted. Battery Mode
+  // keeps its hold, and Engine Mode keeps its own, so neither is released here.
   if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";
+  if (mode === "off") return "none";
+  const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   if (holdOn) return "none";
   if (row.latched === true) return "none";
   let desired = row.plan === "force-on" || row.plan === "force-off" ? row.plan : null;
