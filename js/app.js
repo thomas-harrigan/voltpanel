@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=65";
+} from "./protocol.js?v=66";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -185,7 +185,7 @@ function resetLinkGate() {
   forceOnRejected = false;
 }
 
-// Battery needs a pack above 48% and Battery Reserve above 22%. A button greys out
+// Battery needs a pack at 41% or above and Battery Reserve a charge above 16%. A button greys out
 // while the pack is too low to start it, and a greyed button sends nothing.
 function setModeBlocked(btn, blocked) {
   if (blocked) btn.setAttribute("aria-disabled", "true");
@@ -441,7 +441,7 @@ function syncFloor(event) {
 // The floored curve never puts the engine-on frame on the bus. While the pedal is at or
 // above 70% behind the 0-65 curve, Battery Mode lets go: one release, then no mode, and
 // the car accelerates on its own. Ten seconds after the pedal comes off the floor, and
-// only above the 48% floor, Battery Mode comes back and holds the engine off again.
+// only above the 40% floor, Battery Mode comes back and holds the engine off again.
 // The curve belongs to Battery Mode: it never arms under Engine Mode, whose hold keeps
 // the engine on whatever the pedal does.
 function stepAccelRun(now) {

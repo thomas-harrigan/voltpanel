@@ -73,7 +73,7 @@ export function decodePedal(a) {
 }
 
 export function holdFloor(boost) {
-  return boost ? 22 : 48;
+  return boost ? 16 : 40;
 }
 
 // Rpm 1–399 is a crank. The engine-off hold does not continue through it.
@@ -90,13 +90,13 @@ export function freshCharge(parsedSoc) {
   return numeric(parsedSoc);
 }
 
-// A new Electric press needs 49%, or 22% with Boost. No charge reading stays pressable.
-// lockUntil is not a gate.
+// A new Electric press needs 41%, or a charge above 16% with Boost. No charge reading
+// stays pressable. lockUntil is not a gate.
 export function electricBlocked(state) {
   const row = state || {};
   const soc = row.soc;
   if (!numeric(soc)) return false;
-  if (row.boost) return soc < 22;
+  if (row.boost) return soc <= holdFloor(true);
   return soc < holdFloor(false) + 1;
 }
 
@@ -140,9 +140,9 @@ export function restorePhase(mode, saved) {
 function stepSoc(next) {
   const soc = next.soc;
   if (next.boost) {
-    // Battery Reserve at or below 22% lets go the same way Battery Mode lets go at 48:
+    // Battery Reserve at or below 16% lets go the same way Battery Mode lets go at 40:
     // no mode on the bus, and the car runs its own way. It never forces the engine on.
-    if (numeric(soc) && soc <= 22) {
+    if (numeric(soc) && soc <= holdFloor(next.boost)) {
       next.mode = "off";
       next.phase = "battery";
       next.previousPlan = "none";
@@ -178,7 +178,7 @@ function stepSoc(next) {
     return engineOn(next);
   }
   if (next.mode === "cycle") {
-    // Two samples at or above 49 turn the battery back on. One keeps engine-on. Below 49 clears the run.
+    // Two samples at or above 41 turn the battery back on. One keeps engine-on. Below 41 clears the run.
     const backOn = floor + 1;
     if (next.phase !== "engine") {
       next.highRun = 0;
@@ -439,7 +439,7 @@ export function releaseCommands() {
   return ["ATSH 7E1", TESTER, RELEASE];
 }
 
-// Engine mode above 22% is the engine-off hold in stepDrive. This plan stays empty.
+// Engine mode above 16% is the engine-off hold in stepDrive. This plan stays empty.
 // The charge hold is not a plan. A refused hold does not start one.
 export function quietPlan(row) {
   void row;
@@ -678,7 +678,7 @@ export function floorWhy(row, event) {
     }
   }
   const down = floorDown(r);
-  const held = e.boost === true && !(numeric(e.soc) && e.soc <= 22);
+  const held = e.boost === true && !(numeric(e.soc) && e.soc <= holdFloor(true));
   let why = "armed";
   if (r.blocked === true) why = "refused";
   else if (r.pedalKnown !== true) why = "noPedal";
@@ -710,7 +710,7 @@ export function emptyAccel() {
 // above 70% behind the 0-65 curve, Battery Mode lets go and the app releases and sends
 // no mode. The ten seconds runs from the pedal coming off the floor, not from the arm.
 // A spent pack does not get Battery Mode back on its own, and neither does a pack at or
-// under the 48% floor: there the app stays silent until the driver presses it again.
+// under the 40% floor: there the app stays silent until the driver presses it again.
 export function stepAccel(state, event) {
   const row = Object.assign(emptyAccel(), state || {});
   const e = event || {};
@@ -816,7 +816,7 @@ export function linkCommand(input) {
 }
 
 // May the floored curve run? Battery Reserve never runs it and never forces the engine
-// on, so the answer there is always no. Battery Mode runs the curve only above the 48%
+// on, so the answer there is always no. Battery Mode runs the curve only above the 40%
 // floor; at or under that floor the app releases and sends no mode. An unknown charge
 // reading is not under the floor, so it still passes.
 export function floorCommandsEngine(boost, soc) {
