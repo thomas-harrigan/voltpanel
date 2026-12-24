@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=67"), true);
+  assert.equal(app.includes("protocol.js?v=68"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1779,9 +1779,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-80"), true);
-  assert.equal(sw.includes("/js/app.js?v=74"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=67"), true);
+  assert.equal(sw.includes("voltpanel-81"), true);
+  assert.equal(sw.includes("/js/app.js?v=75"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=68"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1832,9 +1832,11 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "force-on");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
-  assert.equal(final.includes('busKind !== "none"'), true);
-  assert.equal(final.includes('busKind === "on"'), false);
+  assert.equal(final.includes("releaseNeeded(drive)"), true);
+  assert.equal(final.includes('busKind !== "none"'), false);
   assert.equal(final.includes("if (modeSelected()) return fallback;"), true);
+  const accel = app.slice(app.indexOf("function stepAccelRun"), app.indexOf("function quietOn"));
+  assert.equal(accel.includes('if (releaseNeeded(drive)) enact("release", false, false);'), true);
   const src = readFileSync(new URL("../js/protocol.js", import.meta.url), "utf8");
   const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
   assert.equal(link.includes('row.plan === "release" && !holdOn'), true);
@@ -1847,7 +1849,7 @@ test("letting go of a hold releases it, and disconnect always releases", () => {
   // car runs on its own computer, so the app hands control back instead of letting the
   // engine-off frame sit there until the car is restarted.
   const final = app.slice(app.indexOf("function finalPlan"), app.indexOf("function keptPlan"));
-  assert.equal(final.includes('busKind !== "none" && fallback !== "force-off"'), true);
+  assert.equal(final.includes('fallback !== "force-off" && fallback !== "force-on" && releaseNeeded(drive)'), true);
   const letGo = app.slice(app.indexOf("async function letGo"), app.indexOf("function disconnect()"));
   assert.equal(letGo.includes("handBack()"), true);
   assert.equal(letGo.includes("clearQueue()"), true);

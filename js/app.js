@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=67";
+} from "./protocol.js?v=68";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -419,7 +419,7 @@ function finalPlan(fallback) {
   });
   if (quiet !== "none") return quiet;
   if (modeSelected()) return fallback;
-  if (busKind !== "none" && fallback !== "force-off" && fallback !== "force-on") return "release";
+  if (fallback !== "force-off" && fallback !== "force-on" && releaseNeeded(drive)) return "release";
   return fallback;
 }
 
@@ -459,6 +459,7 @@ function stepAccelRun(now) {
   if (stepped.plan === "release") {
     drive.mode = "off";
     drive.phase = "battery";
+    if (releaseNeeded(drive)) enact("release", false, false);
     drive.previousPlan = "none";
     paintModes();
     return true;
