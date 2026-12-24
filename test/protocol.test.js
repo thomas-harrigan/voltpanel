@@ -110,8 +110,8 @@ test("boost off, Electric hold at 48.1 stays electric and force-off, lockUntil i
   assert.equal(held.state.lockUntil, null);
   const again = stepDrive(held.state, { type: "electric" });
   assert.equal(again.state.mode, "off");
-  assert.equal(again.plan, "none");
-  assert.notEqual(again.plan, "release");
+  assert.equal(again.plan, "release");
+  assert.equal(again.state.previousPlan, "none");
   assert.equal(again.state.lockUntil, null);
 });
 
@@ -123,7 +123,7 @@ test("Battery lets go at the 40 floor and sends nothing until it is pressed agai
   assert.equal(dropped.state.mode, "off");
   assert.equal(dropped.state.phase, "battery");
   assert.equal(dropped.state.previousPlan, "none");
-  assert.equal(dropped.plan, "none");
+  assert.equal(dropped.plan, "release");
   const quiet = stepDrive(dropped.state, { type: "soc", soc: 36.5 });
   assert.equal(quiet.state.mode, "off");
   assert.equal(quiet.plan, "none");
@@ -176,7 +176,7 @@ test("Battery Reserve lets go at 16 and sends no mode, the same way Battery lets
   assert.equal(low.state.phase, "battery");
   assert.equal(low.state.previousPlan, "none");
   assert.equal(low.state.spent, true);
-  assert.equal(low.plan, "none");
+  assert.equal(low.plan, "release");
   const held = stepDrive(drive({ mode: "engine", phase: "engine", boost: true, soc: 40, previousPlan: "none" }), { type: "soc", soc: 15.5 });
   assert.equal(held.state.boost, true);
   assert.equal(held.state.mode, "off");
@@ -185,7 +185,7 @@ test("Battery Reserve lets go at 16 and sends no mode, the same way Battery lets
   const at16 = stepDrive(drive({ mode: "electric", boost: true, soc: 40, previousPlan: "force-off" }), { type: "soc", soc: 16 });
   assert.equal(at16.state.mode, "off");
   assert.equal(at16.state.boost, true);
-  assert.equal(at16.plan, "none");
+  assert.equal(at16.plan, "release");
   const above = stepDrive(drive({ mode: "electric", boost: true, soc: 40, previousPlan: "force-off" }), { type: "soc", soc: 16.1 });
   assert.equal(above.state.mode, "electric");
   assert.equal(above.state.boost, true);
@@ -273,7 +273,7 @@ test("cycle with Battery Reserve on lets go at 16 and sends no mode", () => {
   assert.equal(result.state.boost, true);
   assert.equal(result.state.mode, "off");
   assert.equal(result.state.phase, "battery");
-  assert.equal(result.plan, "none");
+  assert.equal(result.plan, "release");
   result = stepDrive(result.state, { type: "soc", soc: 10 });
   assert.equal(result.state.mode, "off");
   assert.equal(result.state.boost, true);
@@ -364,8 +364,8 @@ test("a second press of Battery Reserve turns it off and stops the hold", () => 
   const off = stepDrive(on.state, { type: "boost" });
   assert.equal(off.state.boost, false);
   assert.equal(off.state.mode, "off");
-  assert.equal(off.plan, "none");
-  assert.notEqual(off.plan, "release");
+  assert.equal(off.plan, "release");
+  assert.equal(off.state.previousPlan, "none");
 });
 
 test("boost pressed at 16 selects Electric, and the next sample at 16 lets it go", () => {
@@ -377,7 +377,7 @@ test("boost pressed at 16 selects Electric, and the next sample at 16 lets it go
   assert.equal(again.state.boost, true);
   assert.equal(again.state.mode, "off");
   assert.equal(again.state.phase, "battery");
-  assert.equal(again.plan, "none");
+  assert.equal(again.plan, "release");
   assert.equal(again.state.lockUntil, null);
 });
 
@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=66"), true);
+  assert.equal(app.includes("protocol.js?v=67"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1779,9 +1779,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-79"), true);
-  assert.equal(sw.includes("/js/app.js?v=73"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=66"), true);
+  assert.equal(sw.includes("voltpanel-80"), true);
+  assert.equal(sw.includes("/js/app.js?v=74"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=67"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1826,7 +1826,7 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "release", starting: true, rpm: 200 }), "release");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, rpm: 900 }), "none");
   // Battery Mode keeps its hold: a release there interleaves with the engine-off hold.
-  assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "none");
+  assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "release", starting: false, rpm: 900, previousRpm: 900 }), "release");
   // Engine Mode keeps its hold too: only the toggle-off, which empties the mode, sends
   // the release. A release plan that still names Engine Mode cannot cut the hold.
   assert.equal(linkCommand({ mode: "engine", phase: "engine", plan: "release", starting: false, rpm: 900 }), "force-on");
@@ -1837,7 +1837,7 @@ test("no mode selected still hands the car back when the app leaves a forced sta
   assert.equal(final.includes("if (modeSelected()) return fallback;"), true);
   const src = readFileSync(new URL("../js/protocol.js", import.meta.url), "utf8");
   const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
-  assert.equal(link.includes('row.plan === "release" && mode !== "electric" && !holdOn'), true);
+  assert.equal(link.includes('row.plan === "release" && !holdOn'), true);
   assert.ok(link.indexOf('row.plan === "release"') < link.indexOf('if (mode === "off") return "none";'));
 });
 

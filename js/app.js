@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=66";
+} from "./protocol.js?v=67";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -568,7 +568,9 @@ function considerHold(forceNow, stopHold) {
 
 // One release frame, then silence. The app never leaves a forced state sitting on the
 // bus: the HPCM gets control back now, instead of waiting out the diagnostic session
-// timeout or a restart of the car.
+// timeout or a restart of the car. A second handBack is a no-op until a new hold or
+// force-on is asserted again: the release must go out once per asserted override,
+// not once per poll.
 function handBack() {
   dropBus("on");
   dropBus("hold");
@@ -594,7 +596,6 @@ function enact(plan, fromFloor, stopHold) {
     return;
   }
   if (plan === "release") {
-    if (modeSelected()) return;
     handBack();
   }
 }

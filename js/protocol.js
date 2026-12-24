@@ -145,9 +145,8 @@ function stepSoc(next) {
     if (numeric(soc) && soc <= holdFloor(next.boost)) {
       next.mode = "off";
       next.phase = "battery";
-      next.previousPlan = "none";
       next.spent = true;
-      return { state: next, plan: "none" };
+      return leaveHold(next);
     }
     next.mode = "electric";
     next.phase = "battery";
@@ -166,9 +165,8 @@ function stepSoc(next) {
     if (soc <= floor) {
       next.mode = "off";
       next.phase = "battery";
-      next.previousPlan = "none";
       next.spent = true;
-      return { state: next, plan: "none" };
+      return leaveHold(next);
     }
     next.phase = "battery";
     return finish(next, "force-off");
@@ -212,10 +210,13 @@ export function stepDrive(state, event) {
   if (kind === "boost") {
     next.boost = !next.boost;
     if (!next.boost) {
+      // Turning Reserve off releases the hold the same way turning Battery off
+      // does: the HPCM keeps the last hold until a release, so silence would leave
+      // the engine off (or on) until a key restart.
       if (next.mode === "electric") {
         next.mode = "off";
         next.phase = "battery";
-        next.previousPlan = "none";
+        return leaveHold(next);
       }
       return { state: next, plan: "none" };
     }
@@ -241,8 +242,7 @@ export function stepDrive(state, event) {
     if (next.mode === "electric") {
       next.mode = "off";
       next.phase = "battery";
-      next.previousPlan = "none";
-      return { state: next, plan: "none" };
+      return leaveHold(next);
     }
     next.mode = "electric";
     next.phase = "battery";
@@ -451,6 +451,13 @@ export function quietPlan(row) {
 export function attachRelease(state) {
   void state;
   return [];
+}
+
+// A link that was never asserted (no hold, no force-on) has nothing to release.
+// Only an asserted hold or force-on needs a release frame on the way out.
+export function releaseNeeded(state) {
+  const row = state || {};
+  return row.previousPlan === "force-off" || row.previousPlan === "force-on";
 }
 
 export function onHoldRefused(queue, asserted) {
@@ -792,7 +799,7 @@ export function linkCommand(input) {
   // selected is no reason to keep an override: the engine-on frame from the start
   // window would otherwise sit in the computer until the car is restarted. Battery Mode
   // keeps its hold, and Engine Mode keeps its own, so neither is released here.
-  if (row.plan === "release" && mode !== "electric" && !holdOn) return "release";
+  if (row.plan === "release" && !holdOn) return "release";
   if (mode === "off") return "none";
   const rpm = typeof row.rpm === "number" && Number.isFinite(row.rpm) ? row.rpm : null;
   // Engine Mode holds the engine on: the frame the start window sends, kept going for
