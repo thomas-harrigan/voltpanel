@@ -960,6 +960,7 @@ function onReply(job, text, timedOut) {
     if (modeSelected()) applyDrive({ type: "refuse" });
     else handBack();
     paintLive();
+    paintAdapter();
     return;
   }
   if (job.tag === "on" && !timedOut && holdRefused(text)) {
@@ -970,6 +971,7 @@ function onReply(job, text, timedOut) {
     syncFloor({ type: "refused", now: Date.now() });
     handBack();
     paintLive();
+    paintAdapter();
     return;
   }
   if (job.tag === "rpm" && timedOut && linked()) {
