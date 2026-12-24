@@ -539,9 +539,9 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=68"), true);
+  assert.equal(app.includes("protocol.js?v=69"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
-  assert.equal(app.includes('if (!fromFloor) drive.previousPlan = "force-on"'), true);
+  assert.equal(app.includes('if (fromFloor) considerOn(true);'), true);
   assert.equal(app.includes("01 49"), true);
   assert.equal(app.includes("floorBus"), false);
   assert.equal(src.includes("floorBus"), false);
@@ -1779,9 +1779,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-81"), true);
-  assert.equal(sw.includes("/js/app.js?v=75"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=68"), true);
+  assert.equal(sw.includes("voltpanel-82"), true);
+  assert.equal(sw.includes("/js/app.js?v=76"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=69"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);

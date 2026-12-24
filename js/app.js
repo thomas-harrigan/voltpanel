@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=68";
+} from "./protocol.js?v=69";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -537,6 +537,7 @@ function considerOn(forceNow) {
   handedBack = false;
   if (queue.some((item) => item.tag === "on")) return;
   lastOn = now;
+  drive.previousPlan = "force-on";
   asserted = false;
   for (const cmd of forceOnCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "on");
 }
@@ -563,6 +564,7 @@ function considerHold(forceNow, stopHold) {
   handedBack = false;
   if (queue.some((job) => job.tag === "hold")) return;
   lastHold = now;
+  drive.previousPlan = "force-off";
   asserted = true;
   for (const cmd of holdCommands().commands) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "hold");
 }
@@ -587,12 +589,11 @@ function handBack() {
 
 function enact(plan, fromFloor, stopHold) {
   if (plan === "force-on") {
-    if (!fromFloor) drive.previousPlan = "force-on";
-    considerOn(busKind !== "on");
+    if (fromFloor) considerOn(true);
+    else considerOn(busKind !== "on");
     return;
   }
   if (plan === "force-off") {
-    drive.previousPlan = "force-off";
     considerHold(busKind !== "off", stopHold);
     return;
   }
