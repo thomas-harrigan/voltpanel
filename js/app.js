@@ -44,7 +44,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=69";
+} from "./protocol.js?v=70";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -575,13 +575,14 @@ function considerHold(forceNow, stopHold) {
 // force-on is asserted again: the release must go out once per asserted override,
 // not once per poll.
 function handBack() {
+  if (!releaseNeeded(drive) && !asserted) return;
   dropBus("on");
   dropBus("hold");
   asserted = false;
   busKind = "none";
-  drive.previousPlan = "none";
   if (handedBack) return;
   handedBack = true;
+  drive.previousPlan = "none";
   if (!linked()) return;
   if (queue.some((job) => job.tag === "release")) return;
   for (const cmd of releaseCommands()) enqueue(cmd, cmd.startsWith("ATSH") ? "hdr" : "release");
