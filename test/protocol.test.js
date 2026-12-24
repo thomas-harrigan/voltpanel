@@ -1779,8 +1779,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-83"), true);
-  assert.equal(sw.includes("/js/app.js?v=77"), true);
+  assert.equal(sw.includes("voltpanel-84"), true);
+  assert.equal(sw.includes("/js/app.js?v=78"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));

@@ -1471,7 +1471,9 @@ function boot() {
   loadTrip();
   paintLive();
   paintAdapter();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").then((reg) => reg && reg.update()).catch(() => {});
+  }
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", closeSettings);
   $("scrim").addEventListener("click", closeSettings);
