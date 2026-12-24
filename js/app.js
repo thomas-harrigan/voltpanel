@@ -554,7 +554,7 @@ function considerHold(forceNow, stopHold) {
   }
   const gate = holdGate(previousRpm, proofRpm);
   if (gate === "release") return;
-  if (gate !== "hold" || !chargeStable()) return;
+  if (gate !== "hold") return;
   if (proofRpm === 0 && stopHold !== true) return;
   const now = Date.now();
   if (!forceNow && now - lastHold < 2000) return;
@@ -575,7 +575,6 @@ function considerHold(forceNow, stopHold) {
 // force-on is asserted again: the release must go out once per asserted override,
 // not once per poll.
 function handBack() {
-  if (!releaseNeeded(drive) && !asserted) return;
   dropBus("on");
   dropBus("hold");
   asserted = false;

@@ -1521,6 +1521,8 @@ test("Cycle's engine side holds the engine on", () => {
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
+  assert.equal(handBack.includes("releaseNeeded(drive)"), false);
+  assert.equal(handBack.includes("!asserted"), false);
   const enact = app.slice(app.indexOf("function enact"), app.indexOf("function applyDrive"));
   assert.equal(enact.includes("considerOn"), true);
   // A release plan hands the car back; quietOn() stays for the no-frame "none" path.
@@ -1779,8 +1781,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-84"), true);
-  assert.equal(sw.includes("/js/app.js?v=78"), true);
+  assert.equal(sw.includes("voltpanel-85"), true);
+  assert.equal(sw.includes("/js/app.js?v=79"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1800,6 +1802,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("ran: startRun.ran === true"), true);
   const holdNow = app.slice(app.indexOf("function considerHold"), app.indexOf("function enact"));
   assert.equal(holdNow.includes('gate === "release"'), true);
+  assert.equal(holdNow.includes("chargeStable()"), false);
+  assert.equal(holdNow.includes('if (gate !== "hold") return;'), true);
   assert.equal(sw.includes("/icon.png?v=1"), true);
   assert.equal(sw.includes("/icon.svg"), false);
 });
