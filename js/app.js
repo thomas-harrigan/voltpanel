@@ -960,10 +960,9 @@ async function openSession() {
   promptSeen = false;
   noReply = false;
   writeMethods = writePlan(writeChar.properties || {});
-  // Keep the method the last probe proved out. Resetting to 0 on every
-  // openSession re-tried the dead write-with-response on iOS and dropped the
-  // session before the fallback ever ran.
-  if (writeMethodIndex >= writeMethods.length) writeMethodIndex = 0;
+  // Start from the first method each session; the probe loop below walks to
+  // the other one only when the first does not answer.
+  writeMethodIndex = 0;
   buffer = "";
   discardNext = false;
   askFuel = true;
@@ -978,36 +977,37 @@ async function openSession() {
   probing = true;
   notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
   notifyChar.addEventListener("characteristicvaluechanged", onNotify);
+  // A bad startNotifications must not kill the session: the listener is
+  // already on, and a notify that lands later still drains the buffer.
   try {
     await notifyChar.startNotifications();
-    await wait(400);
-    if (mine !== linkGen || !writeChar) return false;
-    let ok = await probePrompt();
-    if (mine !== linkGen || !writeChar) return false;
-    if (!ok) {
-      buffer = "";
-      writeMethodIndex += 1;
-      ok = await probePrompt();
-    }
-    if (mine !== linkGen || !writeChar) return false;
-    if (!ok) {
-      buffer = "";
-      noReply = true;
-      promptSeen = false;
-      clearQueue();
-      paintAdapter();
-      return false;
-    }
-    promptSeen = true;
-    noReply = false;
-    paintAdapter();
-    return true;
-  } catch (err) {
-    if (notifyChar) notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
-    throw err;
+  } catch {
+    /* listener is on */
   } finally {
     probing = false;
   }
+  await wait(400);
+  if (mine !== linkGen || !writeChar) return false;
+  // Probe with the current write method, then the other one. The first
+  // method that answers a prompt proves out for the rest of the link.
+  for (let attempt = 0; attempt < writeMethods.length; attempt += 1) {
+    buffer = "";
+    if (await probePrompt()) {
+      promptSeen = true;
+      noReply = false;
+      paintAdapter();
+      return true;
+    }
+    if (mine !== linkGen || !writeChar) return false;
+    writeMethodIndex += 1;
+    if (writeMethodIndex >= writeMethods.length) break;
+  }
+  buffer = "";
+  noReply = true;
+  promptSeen = false;
+  clearQueue();
+  paintAdapter();
+  return false;
 }
 
 function onNotify(event) {
