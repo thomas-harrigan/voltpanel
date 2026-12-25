@@ -280,13 +280,17 @@ function paintMiles() {
 }
 
 function paintLive() {
-  paintGauge("battery", state.soc);
-  paintOutput(state.kw);
-  paintMiles();
-  paintGauge("rpm", state.rpm);
-  paintEconomy(economy(state));
-  paintModes();
-  paintFloor();
+  try {
+    paintGauge("battery", state.soc);
+    paintOutput(state.kw);
+    paintMiles();
+    paintGauge("rpm", state.rpm);
+    paintEconomy(economy(state));
+    paintModes();
+    paintFloor();
+  } catch {
+    /* the poll keeps running; the next reply repaints */
+  }
 }
 
 // The floor diagnostic reads the last speed sample the curve actually saw, so the
@@ -809,8 +813,11 @@ async function pump() {
     text = "";
     timedOut = true;
   }
-  onReply(job, text, timedOut);
-  busy = false;
+  try {
+    onReply(job, text, timedOut);
+  } finally {
+    busy = false;
+  }
   if (probing || !writeChar) return;
   if (!queue.length) queueNextRead();
   if (queue.length) setTimeout(pump, 0);
