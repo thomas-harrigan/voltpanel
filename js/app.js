@@ -1174,7 +1174,11 @@ async function attach(next) {
   writeChar = write;
   notifyChar = notify;
   bindGatt(next);
-  localStorage.setItem("voltpanel.device", next.id);
+  try {
+    localStorage.setItem("voltpanel.device", next.id);
+  } catch {
+    /* the session still runs */
+  }
   paintAdapter();
   const ready = await openSession();
   if (generation !== linkGen || device !== next || userGone) return;
