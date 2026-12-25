@@ -817,6 +817,46 @@ function scheduleRetry(next) {
   }, plan.wait);
 }
 
+// The GATT is up but no prompt answered: re-probe the live link instead of
+// throwing and leaving the page connected-but-silent. The probe walks both
+// write methods, so a late notify or a slow adapter still opens the session.
+function scheduleProbe(next) {
+  const plan = reconnectPlan({ attempts: retryCount });
+  if (!plan.retry) {
+    userGone = true;
+    retryGen += 1;
+    clearRetry();
+    reconnecting = false;
+    retryCount = 0;
+    statusError = "";
+    releaseWake();
+    stopSilentAudio();
+    paintAdapter();
+    return;
+  }
+  userGone = false;
+  reconnecting = true;
+  retryCount += 1;
+  const mine = ++retryGen;
+  paintAdapter();
+  retryTimer = setTimeout(async () => {
+    if (mine !== retryGen || userGone || device !== next) return;
+    retryTimer = 0;
+    const ready = await openSession();
+    if (mine !== retryGen || userGone || device !== next) return;
+    if (ready) {
+      reconnecting = false;
+      retryCount = 0;
+      statusError = "";
+      paintAdapter();
+      for (const cmd of INIT) enqueue(cmd, "init");
+      startPoll();
+      return;
+    }
+    scheduleProbe(next);
+  }, plan.wait);
+}
+
 function openSettings() {
   paintAdapter();
   sheet.hidden = false;
@@ -960,8 +1000,6 @@ async function openSession() {
   promptSeen = false;
   noReply = false;
   writeMethods = writePlan(writeChar.properties || {});
-  // Start from the first method each session; the probe loop below walks to
-  // the other one only when the first does not answer.
   writeMethodIndex = 0;
   buffer = "";
   discardNext = false;
@@ -975,6 +1013,8 @@ async function openSession() {
   header = "";
   clearQueue();
   probing = true;
+  // The listener goes on before startNotifications, and stays on across
+  // both probe attempts, so a notify that lands mid-probe still drains.
   notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
   notifyChar.addEventListener("characteristicvaluechanged", onNotify);
   // A bad startNotifications must not kill the session: the listener is
@@ -1138,7 +1178,12 @@ async function attach(next) {
   paintAdapter();
   const ready = await openSession();
   if (generation !== linkGen || device !== next || userGone) return;
-  if (!ready) throw new Error("no reply");
+  if (!ready) {
+    // The GATT is up but no prompt answered: keep the link and re-probe it
+    // instead of throwing and leaving the page connected-but-silent.
+    scheduleProbe(next);
+    return;
+  }
   reconnecting = false;
   retryCount = 0;
   statusError = "";

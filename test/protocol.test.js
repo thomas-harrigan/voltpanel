@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">91'), true);
+  assert.equal(page.includes('id="app-version">92'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1780,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-91"), true);
-  assert.equal(sw.includes("/js/app.js?v=91"), true);
+  assert.equal(sw.includes("voltpanel-92"), true);
+  assert.equal(sw.includes("/js/app.js?v=92"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1920,6 +1920,24 @@ test("openSession survives a bad startNotifications and probes both write method
   // No early throw escapes the session: attach() would leave the page
   // connected-but-silent, with no probe and no poll.
   assert.equal(session.includes("throw err"), false);
+});
+
+test("a no-prompt attach re-probes the live link instead of going silent", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
+  // The GATT is up but no prompt answered: keep the link and re-probe it.
+  assert.equal(attach.includes("if (!ready) {"), true);
+  assert.equal(attach.includes("scheduleProbe(next);"), true);
+  assert.equal(attach.includes('throw new Error("no reply")'), false);
+  const probe = app.slice(app.indexOf("function scheduleProbe"), app.indexOf("function openSettings"));
+  // The probe re-opens the session on the live GATT, not a fresh attach.
+  assert.equal(probe.includes("await openSession()"), true);
+  assert.equal(probe.includes("attach(next)"), false);
+  // On success it starts the poll itself, so a recovered link shows data.
+  assert.equal(probe.includes("for (const cmd of INIT) enqueue(cmd, \"init\");"), true);
+  assert.equal(probe.includes("startPoll();"), true);
+  // And a failed probe re-enters the schedule, capped by reconnectPlan.
+  assert.equal(probe.includes("scheduleProbe(next);"), true);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {
