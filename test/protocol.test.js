@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">86'), true);
+  assert.equal(page.includes('id="app-version">87'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1781,8 +1781,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-85"), true);
-  assert.equal(sw.includes("/js/app.js?v=79"), true);
+  assert.equal(sw.includes("voltpanel-87"), true);
+  assert.equal(sw.includes("/js/app.js?v=87"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));

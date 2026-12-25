@@ -418,6 +418,7 @@ function finalPlan(fallback) {
     forceOnOk: !forceOnRejected,
   });
   if (quiet !== "none") return quiet;
+  if (fallback === "release") return "release";
   if (modeSelected()) return fallback;
   if (fallback !== "force-off" && fallback !== "force-on" && releaseNeeded(drive)) return "release";
   return fallback;
@@ -813,6 +814,7 @@ async function pump() {
   if (probing || !writeChar) return;
   if (!queue.length) queueNextRead();
   if (queue.length) setTimeout(pump, 0);
+  else setTimeout(startPoll, 200);
 }
 
 function clearQueue() {
@@ -1038,6 +1040,7 @@ function startPoll() {
   if (holdPoll || probing || !writeChar) return;
   if (!queue.length) queueNextRead();
   if (!busy && queue.length) setTimeout(pump, 0);
+  else if (busy) setTimeout(startPoll, 200);
 }
 
 async function attach(next) {
