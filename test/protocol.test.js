@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">89'), true);
+  assert.equal(page.includes('id="app-version">90'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1780,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-89"), true);
-  assert.equal(sw.includes("/js/app.js?v=89"), true);
+  assert.equal(sw.includes("voltpanel-90"), true);
+  assert.equal(sw.includes("/js/app.js?v=90"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1891,10 +1891,25 @@ test("an unexpected drop retries the same adapter, a user disconnect does not", 
   const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
   assert.equal(attach.includes("reconnecting = false;"), true);
   assert.equal(attach.includes("retryCount = 0;"), true);
+  // Bluefy fires gattserverdisconnected when connect() runs on a live GATT,
+  // so a retry on a connected device re-opens the session instead of re-connecting.
+  assert.equal(attach.includes("next.gatt.connected ? next.gatt : await next.gatt.connect()"), true);
+  // And a stale attach (a drop during the await) must not keep going.
+  assert.equal(attach.includes("if (generation !== linkGen) return;"), true);
   // The retry is cancellable: disconnect() still bumps retryGen and clears the timer.
   const gone = app.slice(app.indexOf("function disconnect()"), app.indexOf("function scheduleCodes"));
   assert.equal(gone.includes("retryGen += 1;"), true);
   assert.equal(gone.includes("clearRetry();"), true);
+});
+
+test("openSession keeps the write method that already proved out", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const session = app.slice(app.indexOf("async function openSession"), app.indexOf("function onNotify"));
+  // Resetting to 0 on every openSession re-tried the dead write-with-response
+  // on iOS and dropped the session before the fallback ever ran.
+  assert.equal(session.includes("\n  writeMethodIndex = 0;"), false);
+  assert.equal(session.includes("if (writeMethodIndex >= writeMethods.length) writeMethodIndex = 0;"), true);
+  assert.equal(session.includes("writeMethodIndex += 1;"), true);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {

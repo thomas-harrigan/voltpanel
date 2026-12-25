@@ -960,7 +960,10 @@ async function openSession() {
   promptSeen = false;
   noReply = false;
   writeMethods = writePlan(writeChar.properties || {});
-  writeMethodIndex = 0;
+  // Keep the method the last probe proved out. Resetting to 0 on every
+  // openSession re-tried the dead write-with-response on iOS and dropped the
+  // session before the fallback ever ran.
+  if (writeMethodIndex >= writeMethods.length) writeMethodIndex = 0;
   buffer = "";
   discardNext = false;
   askFuel = true;
@@ -1104,7 +1107,11 @@ function startPoll() {
 async function attach(next) {
   const generation = linkGen;
   clearQueue();
-  const server = await next.gatt.connect();
+  // Bluefy (iOS) fires gattserverdisconnected when gatt.connect() is called on
+  // an already-connected device, which re-enters onLinkDrop and loops the retry.
+  // A retry on a live GATT must re-open the session, not re-connect it.
+  const server = next.gatt.connected ? next.gatt : await next.gatt.connect();
+  if (generation !== linkGen) return;
   let write = null;
   let notify = null;
   for (const layout of BLE_LAYOUTS) {
