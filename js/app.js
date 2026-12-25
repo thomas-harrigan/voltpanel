@@ -922,41 +922,38 @@ async function openSession() {
   header = "";
   clearQueue();
   probing = true;
-  // The listener goes on before startNotifications, and stays on across
-  // both probe attempts, so a notify that lands mid-probe still drains.
   notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
   notifyChar.addEventListener("characteristicvaluechanged", onNotify);
-  // A bad startNotifications must not kill the session: the listener is
-  // already on, and a notify that lands later still drains the buffer.
   try {
     await notifyChar.startNotifications();
-  } catch {
-    /* listener is on */
+    await wait(400);
+    if (mine !== linkGen || !writeChar) return false;
+    let ok = await probePrompt();
+    if (mine !== linkGen || !writeChar) return false;
+    if (!ok) {
+      buffer = "";
+      writeMethodIndex += 1;
+      ok = await probePrompt();
+    }
+    if (mine !== linkGen || !writeChar) return false;
+    if (!ok) {
+      buffer = "";
+      noReply = true;
+      promptSeen = false;
+      clearQueue();
+      paintAdapter();
+      return false;
+    }
+    promptSeen = true;
+    noReply = false;
+    paintAdapter();
+    return true;
+  } catch (err) {
+    if (notifyChar) notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
+    throw err;
   } finally {
     probing = false;
   }
-  await wait(400);
-  if (mine !== linkGen || !writeChar) return false;
-  // Probe with the current write method, then the other one. The first
-  // method that answers a prompt proves out for the rest of the link.
-  for (let attempt = 0; attempt < writeMethods.length; attempt += 1) {
-    buffer = "";
-    if (await probePrompt()) {
-      promptSeen = true;
-      noReply = false;
-      paintAdapter();
-      return true;
-    }
-    if (mine !== linkGen || !writeChar) return false;
-    writeMethodIndex += 1;
-    if (writeMethodIndex >= writeMethods.length) break;
-  }
-  buffer = "";
-  noReply = true;
-  promptSeen = false;
-  clearQueue();
-  paintAdapter();
-  return false;
 }
 
 function onNotify(event) {

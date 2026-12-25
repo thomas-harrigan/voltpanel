@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">94'), true);
+  assert.equal(page.includes('id="app-version">95'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1780,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-94"), true);
-  assert.equal(sw.includes("/js/app.js?v=94"), true);
+  assert.equal(sw.includes("voltpanel-95"), true);
+  assert.equal(sw.includes("/js/app.js?v=95"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1897,24 +1897,21 @@ test("a drop stays dead until a tap, so only one phone commands the car", () => 
   assert.equal(gone.includes("clearRetry();"), true);
 });
 
-test("openSession survives a bad startNotifications and probes both write methods", () => {
+test("openSession keeps probing behind the gate, so the poll cannot steal the ATZ", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const session = app.slice(app.indexOf("async function openSession"), app.indexOf("function onNotify"));
-  // The listener is on before startNotifications, so a throw must not kill
-  // the session: the probe still runs, and a notify landing later drains.
-  assert.equal(session.includes("try {\n    await notifyChar.startNotifications();"), true);
-  assert.equal(session.includes("} catch {\n    /* listener is on */"), true);
-  // The probe loop walks every write method, so the first one that answers a
-  // prompt proves out for the rest of the link.
-  assert.equal(session.includes("for (let attempt = 0; attempt < writeMethods.length; attempt += 1)"), true);
-  assert.equal(session.includes("if (await probePrompt())"), true);
-  assert.equal(session.includes("writeMethodIndex += 1;"), true);
-  assert.equal(session.includes("if (writeMethodIndex >= writeMethods.length) break;"), true);
-  // probing must clear even when startNotifications throws, or pump stalls.
+  // probing stays true for the whole probe: pump and startPoll both check it,
+  // so a poll started mid-probe cannot push a job ahead of the ATZ waiter.
+  assert.equal(session.includes("probing = true;"), true);
   assert.equal(session.includes("} finally {\n    probing = false;\n  }"), true);
-  // No early throw escapes the session: attach() would leave the page
-  // connected-but-silent, with no probe and no poll.
-  assert.equal(session.includes("throw err"), false);
+  assert.equal(session.indexOf("probing = true;") < session.indexOf("await notifyChar.startNotifications();"), true);
+  assert.equal(session.indexOf("await notifyChar.startNotifications();") < session.indexOf("} finally"), true);
+  // The first write method that answers a prompt proves out for the link.
+  assert.equal(session.includes("let ok = await probePrompt();"), true);
+  assert.equal(session.includes("writeMethodIndex += 1;"), true);
+  assert.equal(session.includes("ok = await probePrompt();"), true);
+  // A bad startNotifications still throws out of the session, like Tahoe.
+  assert.equal(session.includes("throw err"), true);
 });
 
 test("a no-prompt attach fails so the Connect tap reports it", () => {
