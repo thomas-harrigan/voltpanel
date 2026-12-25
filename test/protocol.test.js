@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">88'), true);
+  assert.equal(page.includes('id="app-version">89'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1768,7 +1768,6 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes('addEventListener("pagehide", saveTrip)'), true);
   assert.equal(app.includes('addEventListener("freeze", saveTrip)'), true);
   assert.equal(app.includes("resumeLink"), false);
-  assert.equal(app.includes("scheduleRetry"), false);
   assert.equal(app.includes("reconnectSaved"), false);
   assert.equal(app.includes("typeof AndroidBLE"), true);
   assert.equal(app.includes('title: "Volt"'), true);
@@ -1781,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-88"), true);
-  assert.equal(sw.includes("/js/app.js?v=88"), true);
+  assert.equal(sw.includes("voltpanel-89"), true);
+  assert.equal(sw.includes("/js/app.js?v=89"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1870,6 +1869,32 @@ test("letting go of a hold releases it, and disconnect always releases", () => {
   // driveEnact, letGo, and the Connect button each guard, so a flush is never re-asserted
   // over by a late reply and never raced by a connect.
   assert.equal(app.split("if (lettingGo) return;").length - 1, 3);
+});
+
+test("an unexpected drop retries the same adapter, a user disconnect does not", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const drop = app.slice(app.indexOf("function onLinkDrop"), app.indexOf("function openSettings"));
+  // letGo/disconnect set userGone before the GATT event, so onLinkDrop reads it
+  // before clearing the link and only an unexpected drop schedules a retry.
+  assert.equal(drop.includes("const user = userGone;"), true);
+  assert.equal(drop.includes("scheduleRetry(next)"), true);
+  assert.equal(drop.includes("userGone = true;"), true);
+  const retry = app.slice(app.indexOf("function scheduleRetry"), app.indexOf("function openSettings"));
+  assert.equal(retry.includes("reconnectPlan({ attempts: retryCount })"), true);
+  assert.equal(retry.includes("reconnecting = true;"), true);
+  assert.equal(retry.includes("attach(next).catch"), true);
+  assert.equal(retry.includes("noteConnectError"), true);
+  assert.equal(retry.includes("userGone = false;"), true);
+  // A failed attempt re-enters scheduleRetry, so the cap in reconnectPlan ends it.
+  assert.equal(retry.includes("scheduleRetry(next);"), true);
+  // A successful attach clears the retry state, as before.
+  const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
+  assert.equal(attach.includes("reconnecting = false;"), true);
+  assert.equal(attach.includes("retryCount = 0;"), true);
+  // The retry is cancellable: disconnect() still bumps retryGen and clears the timer.
+  const gone = app.slice(app.indexOf("function disconnect()"), app.indexOf("function scheduleCodes"));
+  assert.equal(gone.includes("retryGen += 1;"), true);
+  assert.equal(gone.includes("clearRetry();"), true);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {

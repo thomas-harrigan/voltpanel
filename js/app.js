@@ -39,6 +39,7 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
+  reconnectPlan,
   unusedPack,
   pollTick,
   commitWrite,
@@ -735,6 +736,9 @@ function clearProof() {
 
 function onLinkDrop(next) {
   if (device !== next) return;
+  // A user disconnect (letGo/disconnect) already set userGone before the GATT
+  // event fires, so only an unexpected drop reaches here with userGone false.
+  const user = userGone;
   clearProof();
   resetLinkGate();
   linkGen += 1;
@@ -755,15 +759,62 @@ function onLinkDrop(next) {
   buffer = "";
   discardNext = false;
   dropWaiters();
-  userGone = true;
-  retryGen += 1;
-  clearRetry();
-  reconnecting = false;
-  retryCount = 0;
-  statusError = "";
-  releaseWake();
-  stopSilentAudio();
+  if (user) {
+    userGone = true;
+    retryGen += 1;
+    clearRetry();
+    reconnecting = false;
+    retryCount = 0;
+    statusError = "";
+    releaseWake();
+    stopSilentAudio();
+    paintAdapter();
+    return;
+  }
+  scheduleRetry(next);
+}
+
+// An unexpected drop keeps the link alive: re-attach to the same adapter on the
+// reconnectPlan waits (500, 1000, 2000 ms), capped, instead of leaving the page
+// Not Connected until a fresh picker tap. userGone stays false so a tap or a
+// radio-off still cancels the retry, and attach() re-opens the session from
+// scratch, so no hold or release is re-asserted over the new link.
+function scheduleRetry(next) {
+  const plan = reconnectPlan({ attempts: retryCount });
+  if (!plan.retry) {
+    userGone = true;
+    retryGen += 1;
+    clearRetry();
+    reconnecting = false;
+    retryCount = 0;
+    statusError = "";
+    releaseWake();
+    stopSilentAudio();
+    paintAdapter();
+    return;
+  }
+  userGone = false;
+  reconnecting = true;
+  retryCount += 1;
+  const mine = ++retryGen;
   paintAdapter();
+  retryTimer = setTimeout(() => {
+    if (mine !== retryGen || userGone || reconnecting === false) return;
+    retryTimer = 0;
+    attach(next).catch((err) => {
+      if (mine !== retryGen || userGone) return;
+      noteConnectError(err).then(() => {
+        if (mine !== retryGen || userGone) return;
+        if (device && device.gatt && device.gatt.connected) {
+          reconnecting = false;
+          retryCount = 0;
+          paintAdapter();
+          return;
+        }
+        scheduleRetry(next);
+      });
+    });
+  }, plan.wait);
 }
 
 function openSettings() {
