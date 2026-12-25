@@ -1123,9 +1123,12 @@ async function connectPicker() {
 
 // A page reload keeps the adapter linked. Re-attach to the live GATT instead of
 // connecting again, so a refresh never drops the VEEPACK. No mode goes out: the
-// drive starts empty and waits for a button.
+// drive starts empty and waits for a button. A failed probe retries once on the
+// same live GATT, so a slow first answer does not leave the adapter linked but
+// silent until a tap.
 async function resumeLive() {
   if (bluetoothMissing() || typeof navigator.bluetooth.getLiveDevice !== "function") return;
+  const mine = ++retryGen;
   let next = null;
   try {
     next = await navigator.bluetooth.getLiveDevice();
@@ -1133,11 +1136,16 @@ async function resumeLive() {
     return;
   }
   if (!next || userGone || device) return;
-  try {
-    await attach(next);
-  } catch {
-    /* the Connect button is the way back */
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (mine !== retryGen || userGone) return;
+    try {
+      await attach(next);
+      return;
+    } catch {
+      if (attempt === 0 && !userGone && device && device.gatt && device.gatt.connected) await wait(500);
+    }
   }
+  await noteConnectError(new Error("no reply"));
 }
 
 // Disconnect always releases. A hold or a force-on left on the bus stays in the computer
@@ -1511,6 +1519,7 @@ function boot() {
     if ((device && device.gatt && device.gatt.connected) || reconnecting) letGo();
     else if (!bluetoothMissing()) {
       userGone = false;
+      retryGen += 1;
       statusError = "";
       retryCount = 0;
       armAudio();

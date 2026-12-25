@@ -1055,7 +1055,9 @@ test("a page reload re-attaches to the live adapter and puts no mode on the bus"
   const fn = app.slice(app.indexOf("async function resumeLive"), app.indexOf("function disconnect()"));
   assert.equal(fn.includes("getLiveDevice"), true);
   assert.equal(fn.includes("if (!next || userGone || device) return;"), true);
+  assert.equal(fn.includes("for (let attempt = 0; attempt < 2; attempt += 1)"), true);
   assert.equal(fn.includes("await attach(next)"), true);
+  assert.equal(fn.includes("await noteConnectError(new Error(\"no reply\"))"), true);
   // The drive starts empty, so the re-attach path has no mode to re-assert.
   assert.equal(app.includes("function loadDrive()"), true);
   const load = app.slice(app.indexOf("function loadDrive"), app.indexOf("function loadTrip"));
