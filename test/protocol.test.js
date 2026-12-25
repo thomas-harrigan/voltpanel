@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">93'), true);
+  assert.equal(page.includes('id="app-version">94'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1780,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-93"), true);
-  assert.equal(sw.includes("/js/app.js?v=93"), true);
+  assert.equal(sw.includes("voltpanel-94"), true);
+  assert.equal(sw.includes("/js/app.js?v=94"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1871,32 +1871,27 @@ test("letting go of a hold releases it, and disconnect always releases", () => {
   assert.equal(app.split("if (lettingGo) return;").length - 1, 3);
 });
 
-test("an unexpected drop retries the same adapter, a user disconnect does not", () => {
+test("a drop stays dead until a tap, so only one phone commands the car", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const drop = app.slice(app.indexOf("function onLinkDrop"), app.indexOf("function openSettings"));
-  // letGo/disconnect set userGone before the GATT event, so onLinkDrop reads it
-  // before clearing the link and only an unexpected drop schedules a retry.
-  assert.equal(drop.includes("const user = userGone;"), true);
-  assert.equal(drop.includes("scheduleRetry(next)"), true);
+  // No retry loop: an unexpected drop clears the link and waits for a tap.
+  // A retry that re-attaches on its own steals the adapter back from the
+  // phone that just took it, and a retry flag makes the Connect tap let go
+  // instead of opening the picker.
+  assert.equal(drop.includes("scheduleRetry"), false);
   assert.equal(drop.includes("userGone = true;"), true);
-  const retry = app.slice(app.indexOf("function scheduleRetry"), app.indexOf("function openSettings"));
-  assert.equal(retry.includes("reconnectPlan({ attempts: retryCount })"), true);
-  assert.equal(retry.includes("reconnecting = true;"), true);
-  assert.equal(retry.includes("attach(next).catch"), true);
-  assert.equal(retry.includes("noteConnectError"), true);
-  assert.equal(retry.includes("userGone = false;"), true);
-  // A failed attempt re-enters scheduleRetry, so the cap in reconnectPlan ends it.
-  assert.equal(retry.includes("scheduleRetry(next);"), true);
-  // A successful attach clears the retry state, as before.
+  assert.equal(drop.includes("reconnecting = false;"), true);
+  assert.equal(app.includes("function scheduleRetry"), false);
+  assert.equal(app.includes("function scheduleProbe"), false);
   const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
-  assert.equal(attach.includes("reconnecting = false;"), true);
-  assert.equal(attach.includes("retryCount = 0;"), true);
   // Bluefy fires gattserverdisconnected when connect() runs on a live GATT,
-  // so a retry on a connected device re-opens the session instead of re-connecting.
+  // so an already-connected device re-opens the session instead of re-connecting.
   assert.equal(attach.includes("next.gatt.connected ? next.gatt : await next.gatt.connect()"), true);
   // And a stale attach (a drop during the await) must not keep going.
   assert.equal(attach.includes("if (generation !== linkGen) return;"), true);
-  // The retry is cancellable: disconnect() still bumps retryGen and clears the timer.
+  // A no-prompt openSession fails the attach, so the Connect tap reports it
+  // instead of leaving the page connected-but-silent.
+  assert.equal(attach.includes('throw new Error("no reply")'), true);
   const gone = app.slice(app.indexOf("function disconnect()"), app.indexOf("function scheduleCodes"));
   assert.equal(gone.includes("retryGen += 1;"), true);
   assert.equal(gone.includes("clearRetry();"), true);
@@ -1922,22 +1917,17 @@ test("openSession survives a bad startNotifications and probes both write method
   assert.equal(session.includes("throw err"), false);
 });
 
-test("a no-prompt attach re-probes the live link instead of going silent", () => {
+test("a no-prompt attach fails so the Connect tap reports it", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
-  // The GATT is up but no prompt answered: keep the link and re-probe it.
-  assert.equal(attach.includes("if (!ready) {"), true);
-  assert.equal(attach.includes("scheduleProbe(next);"), true);
-  assert.equal(attach.includes('throw new Error("no reply")'), false);
-  const probe = app.slice(app.indexOf("function scheduleProbe"), app.indexOf("function openSettings"));
-  // The probe re-opens the session on the live GATT, not a fresh attach.
-  assert.equal(probe.includes("await openSession()"), true);
-  assert.equal(probe.includes("attach(next)"), false);
-  // On success it starts the poll itself, so a recovered link shows data.
-  assert.equal(probe.includes("for (const cmd of INIT) enqueue(cmd, \"init\");"), true);
-  assert.equal(probe.includes("startPoll();"), true);
-  // And a failed probe re-enters the schedule, capped by reconnectPlan.
-  assert.equal(probe.includes("scheduleProbe(next);"), true);
+  // A no-prompt openSession fails the attach. No re-probe loop: a slow
+  // adapter still answers on the next tap, and a tap must open the picker.
+  assert.equal(attach.includes('throw new Error("no reply")'), true);
+  assert.equal(attach.includes("scheduleProbe"), false);
+  assert.equal(app.includes("function scheduleProbe"), false);
+  // On success the poll starts, so a good link shows data.
+  assert.equal(attach.includes("for (const cmd of INIT) enqueue(cmd, \"init\");"), true);
+  assert.equal(attach.includes("startPoll();"), true);
 });
 
 test("engine stretch miles stay on the trip and off the electric miles", () => {

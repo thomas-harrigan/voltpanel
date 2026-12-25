@@ -39,7 +39,6 @@ import {
   floorCommandsEngine,
   floorFace,
   linkCommand,
-  reconnectPlan,
   unusedPack,
   pollTick,
   commitWrite,
@@ -736,9 +735,6 @@ function clearProof() {
 
 function onLinkDrop(next) {
   if (device !== next) return;
-  // A user disconnect (letGo/disconnect) already set userGone before the GATT
-  // event fires, so only an unexpected drop reaches here with userGone false.
-  const user = userGone;
   clearProof();
   resetLinkGate();
   linkGen += 1;
@@ -759,102 +755,15 @@ function onLinkDrop(next) {
   buffer = "";
   discardNext = false;
   dropWaiters();
-  if (user) {
-    userGone = true;
-    retryGen += 1;
-    clearRetry();
-    reconnecting = false;
-    retryCount = 0;
-    statusError = "";
-    releaseWake();
-    stopSilentAudio();
-    paintAdapter();
-    return;
-  }
-  scheduleRetry(next);
-}
-
-// An unexpected drop keeps the link alive: re-attach to the same adapter on the
-// reconnectPlan waits (500, 1000, 2000 ms), capped, instead of leaving the page
-// Not Connected until a fresh picker tap. userGone stays false so a tap or a
-// radio-off still cancels the retry, and attach() re-opens the session from
-// scratch, so no hold or release is re-asserted over the new link.
-function scheduleRetry(next) {
-  const plan = reconnectPlan({ attempts: retryCount });
-  if (!plan.retry) {
-    userGone = true;
-    retryGen += 1;
-    clearRetry();
-    reconnecting = false;
-    retryCount = 0;
-    statusError = "";
-    releaseWake();
-    stopSilentAudio();
-    paintAdapter();
-    return;
-  }
-  userGone = false;
-  reconnecting = true;
-  retryCount += 1;
-  const mine = ++retryGen;
+  userGone = true;
+  retryGen += 1;
+  clearRetry();
+  reconnecting = false;
+  retryCount = 0;
+  statusError = "";
+  releaseWake();
+  stopSilentAudio();
   paintAdapter();
-  retryTimer = setTimeout(() => {
-    if (mine !== retryGen || userGone || reconnecting === false) return;
-    retryTimer = 0;
-    attach(next).catch((err) => {
-      if (mine !== retryGen || userGone) return;
-      noteConnectError(err).then(() => {
-        if (mine !== retryGen || userGone) return;
-        if (device && device.gatt && device.gatt.connected) {
-          reconnecting = false;
-          retryCount = 0;
-          paintAdapter();
-          return;
-        }
-        scheduleRetry(next);
-      });
-    });
-  }, plan.wait);
-}
-
-// The GATT is up but no prompt answered: re-probe the live link instead of
-// throwing and leaving the page connected-but-silent. The probe walks both
-// write methods, so a late notify or a slow adapter still opens the session.
-function scheduleProbe(next) {
-  const plan = reconnectPlan({ attempts: retryCount });
-  if (!plan.retry) {
-    userGone = true;
-    retryGen += 1;
-    clearRetry();
-    reconnecting = false;
-    retryCount = 0;
-    statusError = "";
-    releaseWake();
-    stopSilentAudio();
-    paintAdapter();
-    return;
-  }
-  userGone = false;
-  reconnecting = true;
-  retryCount += 1;
-  const mine = ++retryGen;
-  paintAdapter();
-  retryTimer = setTimeout(async () => {
-    if (mine !== retryGen || userGone || device !== next) return;
-    retryTimer = 0;
-    const ready = await openSession();
-    if (mine !== retryGen || userGone || device !== next) return;
-    if (ready) {
-      reconnecting = false;
-      retryCount = 0;
-      statusError = "";
-      paintAdapter();
-      for (const cmd of INIT) enqueue(cmd, "init");
-      startPoll();
-      return;
-    }
-    scheduleProbe(next);
-  }, plan.wait);
 }
 
 function openSettings() {
@@ -1182,12 +1091,7 @@ async function attach(next) {
   paintAdapter();
   const ready = await openSession();
   if (generation !== linkGen || device !== next || userGone) return;
-  if (!ready) {
-    // The GATT is up but no prompt answered: keep the link and re-probe it
-    // instead of throwing and leaving the page connected-but-silent.
-    scheduleProbe(next);
-    return;
-  }
+  if (!ready) throw new Error("no reply");
   reconnecting = false;
   retryCount = 0;
   statusError = "";
