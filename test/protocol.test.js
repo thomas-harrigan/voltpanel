@@ -537,8 +537,8 @@ test("engine frames are the two published payloads", () => {
   assert.equal(src.includes("soc + 2"), false);
   assert.equal(src.includes("engineKnown"), true);
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
-  assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
-  assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
+  assert.equal(app.includes('setItem("volt3.lockUntil"'), false);
+  assert.equal(app.includes('removeItem("volt3.lockUntil")'), true);
   assert.equal(app.includes("protocol.js?v=70"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (fromFloor) considerOn(true);'), true);
@@ -1517,7 +1517,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">95'), true);
+  assert.equal(page.includes('id="app-version">1'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1780,8 +1780,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-95"), true);
-  assert.equal(sw.includes("/js/app.js?v=95"), true);
+  assert.equal(sw.includes("volt3-1"), true);
+  assert.equal(sw.includes("/js/app.js?v=1"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));

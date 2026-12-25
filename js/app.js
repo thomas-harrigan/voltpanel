@@ -340,12 +340,12 @@ function applyShot(shot) {
 
 function loadDrive() {
   try {
-    localStorage.removeItem("voltpanel.mode");
-    localStorage.removeItem("voltpanel.boost");
-    localStorage.removeItem("voltpanel.phase");
-    localStorage.removeItem("voltpanel.sustain");
-    localStorage.removeItem("voltpanel.lockUntil");
-    localStorage.removeItem("voltpanel.electric");
+    localStorage.removeItem("volt3.mode");
+    localStorage.removeItem("volt3.boost");
+    localStorage.removeItem("volt3.phase");
+    localStorage.removeItem("volt3.sustain");
+    localStorage.removeItem("volt3.lockUntil");
+    localStorage.removeItem("volt3.electric");
   } catch {
     /* private mode */
   }
@@ -362,7 +362,7 @@ function loadDrive() {
 
 function loadTrip() {
   try {
-    const raw = localStorage.getItem("voltpanel.trip");
+    const raw = localStorage.getItem("volt3.trip");
     trip = tripRecord(raw ? JSON.parse(raw) : null);
   } catch {
     trip = clearedTrip();
@@ -372,7 +372,7 @@ function loadTrip() {
 function saveTrip() {
   if (shotMode) return;
   try {
-    localStorage.setItem("voltpanel.trip", JSON.stringify(tripRecord(trip)));
+    localStorage.setItem("volt3.trip", JSON.stringify(tripRecord(trip)));
   } catch {
     /* private mode */
   }
@@ -1081,7 +1081,7 @@ async function attach(next) {
   notifyChar = notify;
   bindGatt(next);
   try {
-    localStorage.setItem("voltpanel.device", next.id);
+    localStorage.setItem("volt3.device", next.id);
   } catch {
     /* the session still runs */
   }
