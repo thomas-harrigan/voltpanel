@@ -86,10 +86,11 @@ test("rpm fuel maf and soc", () => {
   assert.ok(Math.abs(decodeSoc(41) - 16.078) < 0.01);
 });
 
-test("boost off, soc 40.9, press Electric, the engine hold turns on", () => {
-  assert.equal(holdFloor(false), 40);
-  assert.equal(electricBlocked({ soc: 40.9, boost: false }), true);
-  const pressed = stepDrive(drive({ soc: 40.9 }), { type: "electric" });
+test("boost off, soc 22 is blocked and 22.1 press Electric, the engine hold turns on", () => {
+  assert.equal(holdFloor(false), 22);
+  assert.equal(electricBlocked({ soc: 22, boost: false }), true);
+  assert.equal(electricBlocked({ soc: 22.1, boost: false }), false);
+  const pressed = stepDrive(drive({ soc: 22.1 }), { type: "electric" });
   assert.equal(pressed.state.mode, "electric");
   assert.equal(pressed.plan, "force-off");
 });
@@ -115,16 +116,16 @@ test("boost off, Electric hold at 48.1 stays electric and force-off, lockUntil i
   assert.equal(again.state.lockUntil, null);
 });
 
-test("Battery lets go at the 40 floor and sends nothing until it is pressed again", () => {
+test("Battery lets go at the 22 floor and sends nothing until it is pressed again", () => {
   const held = stepDrive(drive({ mode: "electric", phase: "battery", soc: 60, previousPlan: "force-off" }), { type: "soc", soc: 60 });
   assert.equal(held.state.mode, "electric");
   assert.equal(held.plan, "force-off");
-  const dropped = stepDrive(held.state, { type: "soc", soc: 40 });
+  const dropped = stepDrive(held.state, { type: "soc", soc: 22 });
   assert.equal(dropped.state.mode, "off");
   assert.equal(dropped.state.phase, "battery");
   assert.equal(dropped.state.previousPlan, "none");
   assert.equal(dropped.plan, "release");
-  const quiet = stepDrive(dropped.state, { type: "soc", soc: 36.5 });
+  const quiet = stepDrive(dropped.state, { type: "soc", soc: 21.5 });
   assert.equal(quiet.state.mode, "off");
   assert.equal(quiet.plan, "none");
   assert.notEqual(quiet.plan, "release");
@@ -169,7 +170,7 @@ test("boost on, soc 15.9, press Electric, the engine hold turns on", () => {
   assert.equal(pressed.plan, "force-off");
 });
 
-test("Battery Reserve lets go at 16 and sends no mode, the same way Battery lets go at 40", () => {
+test("Battery Reserve lets go at 16 and sends no mode, the same way Battery lets go at 22", () => {
   const low = stepDrive(drive({ mode: "electric", boost: true, phase: "battery", soc: 40, previousPlan: "force-off" }), { type: "soc", soc: 15.9 });
   assert.equal(low.state.boost, true);
   assert.equal(low.state.mode, "off");
@@ -232,34 +233,34 @@ test("manual engine does not set a lock, and the two modes clear each other", ()
   assert.equal(back.plan, "force-off");
 });
 
-test("cycle holds on the battery, releases at 40, and returns at 41", () => {
+test("cycle holds on the battery, releases at 22, and returns at 23", () => {
   let result = stepDrive(drive({ soc: 60 }), { type: "cycle" });
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
-  result = stepDrive(result.state, { type: "soc", soc: 40.1 });
+  result = stepDrive(result.state, { type: "soc", soc: 22.1 });
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
-  result = stepDrive(result.state, { type: "soc", soc: 40 });
+  result = stepDrive(result.state, { type: "soc", soc: 22 });
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.state.phase, "engine");
   assert.equal(result.state.lockUntil, null);
   assert.equal(result.plan, "force-on");
-  result = stepDrive(result.state, { type: "soc", soc: 40.5 });
+  result = stepDrive(result.state, { type: "soc", soc: 22.5 });
   assert.equal(result.state.phase, "engine");
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.plan, "force-on");
-  result = stepDrive(result.state, { type: "soc", soc: 41 });
+  result = stepDrive(result.state, { type: "soc", soc: 23 });
   assert.equal(result.state.phase, "engine");
   assert.equal(result.plan, "force-on");
   assert.notEqual(result.plan, "release");
-  result = stepDrive(result.state, { type: "soc", soc: 41 });
+  result = stepDrive(result.state, { type: "soc", soc: 23 });
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
   assert.notEqual(result.plan, "release");
   assert.equal(result.state.lockUntil, null);
-  result = stepDrive(result.state, { type: "soc", soc: 40.5 });
+  result = stepDrive(result.state, { type: "soc", soc: 22.5 });
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
 });
@@ -280,26 +281,26 @@ test("cycle with Battery Reserve on lets go at 16 and sends no mode", () => {
   assert.equal(result.plan, "none");
 });
 
-test("one sample at 41 stays force-on until the next sample at 41", () => {
-  const entered = stepDrive(drive({ mode: "cycle", phase: "battery", soc: 50, previousPlan: "force-off" }), { type: "soc", soc: 40 });
+test("one sample at 23 stays force-on until the next sample at 23", () => {
+  const entered = stepDrive(drive({ mode: "cycle", phase: "battery", soc: 50, previousPlan: "force-off" }), { type: "soc", soc: 22 });
   assert.equal(entered.state.phase, "engine");
   assert.equal(entered.plan, "force-on");
-  const once = stepDrive(entered.state, { type: "soc", soc: 41 });
+  const once = stepDrive(entered.state, { type: "soc", soc: 23 });
   assert.equal(once.state.phase, "engine");
   assert.equal(once.plan, "force-on");
   assert.notEqual(once.plan, "release");
   assert.equal(forceOnCommands().commands.at(-1), FORCE_ON);
   assert.equal(FORCE_ON, "AE 31 06 00 00 00 00");
-  const twice = stepDrive(once.state, { type: "soc", soc: 41 });
+  const twice = stepDrive(once.state, { type: "soc", soc: 23 });
   assert.equal(twice.state.phase, "battery");
   assert.equal(twice.plan, "force-off");
   assert.notEqual(twice.plan, "release");
-  const high = stepDrive(entered.state, { type: "soc", soc: 41 });
-  const dropped = stepDrive(high.state, { type: "soc", soc: 40 });
+  const high = stepDrive(entered.state, { type: "soc", soc: 23 });
+  const dropped = stepDrive(high.state, { type: "soc", soc: 22 });
   assert.equal(dropped.state.phase, "engine");
   assert.equal(dropped.plan, "force-on");
   assert.notEqual(dropped.plan, "release");
-  const again = stepDrive(dropped.state, { type: "soc", soc: 41 });
+  const again = stepDrive(dropped.state, { type: "soc", soc: 23 });
   assert.equal(again.state.phase, "engine");
   assert.equal(again.plan, "force-on");
 });
@@ -388,16 +389,16 @@ test("restorePhase keeps a cycle charge in the engine phase", () => {
   assert.equal(restorePhase("electric", "engine"), "battery");
 });
 
-test("cycle at 40.5 starts on the battery and stays there until 40", () => {
-  let result = stepDrive(drive({ soc: 40.5, lockUntil: 50 }), { type: "cycle" });
+test("cycle at 22.5 starts on the battery and stays there until 22", () => {
+  let result = stepDrive(drive({ soc: 22.5, lockUntil: 50 }), { type: "cycle" });
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
   assert.equal(result.state.lockUntil, 50);
-  result = stepDrive(result.state, { type: "soc", soc: 40.5 });
+  result = stepDrive(result.state, { type: "soc", soc: 22.5 });
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
-  result = stepDrive(result.state, { type: "soc", soc: 40 });
+  result = stepDrive(result.state, { type: "soc", soc: 22 });
   assert.equal(result.state.phase, "engine");
   assert.equal(result.plan, "force-on");
   assert.equal(result.state.lockUntil, 50);
@@ -496,7 +497,7 @@ test("leaving cycle keeps the phase it was in", () => {
 });
 
 test("cycle under the floor does not release unless a hold was on", () => {
-  const locked = stepDrive(drive({ mode: "off", soc: 25, lockUntil: 26, previousPlan: "none" }), { type: "cycle" });
+  const locked = stepDrive(drive({ mode: "off", soc: 22, lockUntil: 26, previousPlan: "none" }), { type: "cycle" });
   assert.equal(locked.state.mode, "cycle");
   assert.equal(locked.state.phase, "engine");
   assert.equal(locked.plan, "force-on");
@@ -509,10 +510,10 @@ test("cycle under the floor does not release unless a hold was on", () => {
 });
 
 test("cycle during the lock does not enter the battery phase", () => {
-  const pressed = stepDrive(drive({ soc: 25, lockUntil: 26 }), { type: "cycle" });
+  const pressed = stepDrive(drive({ soc: 22, lockUntil: 26 }), { type: "cycle" });
   assert.equal(pressed.state.mode, "cycle");
   assert.equal(pressed.state.phase, "engine");
-  const held = stepDrive(drive({ mode: "cycle", phase: "engine", soc: 25, lockUntil: 26 }), { type: "soc", soc: 25 });
+  const held = stepDrive(drive({ mode: "cycle", phase: "engine", soc: 22, lockUntil: 26 }), { type: "soc", soc: 22 });
   assert.equal(held.state.phase, "engine");
   assert.notEqual(held.plan, "force-off");
 });
@@ -529,8 +530,8 @@ test("engine frames are the two published payloads", () => {
   const payloads = src.match(/AE[ 0-9A-F]+/g);
   assert.deepEqual(payloads, ["AE 31 05 00 00 00 00", "AE 31 06 00 00 00 00", "AE 00 00 00 00 00 00"]);
   assert.equal(holdFloor(true), 16);
-  assert.equal(holdFloor(false), 40);
-  assert.equal(src.includes("? 16 : 40"), true);
+  assert.equal(holdFloor(false), 22);
+  assert.equal(src.includes("? 16 : 22"), true);
   assert.equal(src.includes("? 22 : 48"), false);
   assert.equal(src.includes("soc >= 55"), false);
   assert.equal(src.includes("floor + 1"), true);
@@ -539,7 +540,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=70"), true);
+  assert.equal(app.includes("protocol.js?v=71"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (fromFloor) considerOn(true);'), true);
   assert.equal(app.includes("01 49"), true);
@@ -585,22 +586,22 @@ test("engine mode in the 45% band sends the engine-on command and quietPlan does
   assert.equal(quietPlan({ ...running, soc: null, rpm: 4000 }), "none");
 
   let cycle = stepDrive(drive({ soc: 60 }), { type: "cycle" });
-  cycle = stepDrive(cycle.state, { type: "soc", soc: 40 });
+  cycle = stepDrive(cycle.state, { type: "soc", soc: 22 });
   assert.equal(cycle.state.phase, "engine");
   assert.equal(cycle.plan, "force-on");
-  assert.equal(quietPlan({ ...cycle.state, soc: 40, rpm: 4000, kw: -40 }), "none");
-  cycle = stepDrive(cycle.state, { type: "soc", soc: 40.5 });
+  assert.equal(quietPlan({ ...cycle.state, soc: 22, rpm: 4000, kw: -40 }), "none");
+  cycle = stepDrive(cycle.state, { type: "soc", soc: 22.5 });
   assert.equal(cycle.state.phase, "engine");
   assert.equal(cycle.state.mode, "cycle");
-  assert.equal(quietPlan({ ...cycle.state, soc: 40.5, rpm: 2400, kw: 10 }), "none");
-  cycle = stepDrive(cycle.state, { type: "soc", soc: 41 });
+  assert.equal(quietPlan({ ...cycle.state, soc: 22.5, rpm: 2400, kw: 10 }), "none");
+  cycle = stepDrive(cycle.state, { type: "soc", soc: 23 });
   assert.equal(cycle.state.phase, "engine");
   assert.equal(cycle.plan, "force-on");
-  assert.equal(quietPlan({ ...cycle.state, soc: 41, rpm: 0 }), "none");
-  cycle = stepDrive(cycle.state, { type: "soc", soc: 41 });
+  assert.equal(quietPlan({ ...cycle.state, soc: 23, rpm: 0 }), "none");
+  cycle = stepDrive(cycle.state, { type: "soc", soc: 23 });
   assert.equal(cycle.state.phase, "battery");
   assert.equal(cycle.plan, "force-off");
-  assert.equal(quietPlan({ ...cycle.state, soc: 41, rpm: 0 }), "none");
+  assert.equal(quietPlan({ ...cycle.state, soc: 23, rpm: 0 }), "none");
 
   const stopped = onHoldRefused([
     { cmd: "3E", tag: "hold" },
@@ -857,9 +858,9 @@ test("the floored curve never puts the engine-on frame on the bus, at any charge
   assert.equal(stuck.state.active, true);
   // The curve may run only above the floor. Battery Reserve never runs it at all.
   assert.equal(floorCommandsEngine(false, 50), true);
-  assert.equal(floorCommandsEngine(false, 41), true);
-  assert.equal(floorCommandsEngine(false, 40), false);
-  assert.equal(floorCommandsEngine(false, 30), false);
+  assert.equal(floorCommandsEngine(false, 23), true);
+  assert.equal(floorCommandsEngine(false, 22), false);
+  assert.equal(floorCommandsEngine(false, 30), true);
   assert.equal(floorCommandsEngine(false, 10), false);
   assert.equal(floorCommandsEngine(false, null), true);
   assert.equal(floorCommandsEngine(true, 60), false);
@@ -979,15 +980,15 @@ test("the floor readout agrees with the plan floorAssist returns", () => {
   assert.equal(floorWhy(emptyFloor(), { type: "speed", speedKmh: null, now: 0 }).mph, null);
 });
 
-test("Battery needs a pack above 40 and Battery Reserve above 16, and a greyed button sends nothing", () => {
+test("Battery needs a pack above 22 and Battery Reserve above 16, and a greyed button sends nothing", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const paint = app.slice(app.indexOf("function paintModes"), app.indexOf("function bindDepression"));
   assert.equal(paint.includes("electricBlocked({ soc: state.soc, boost: false })"), true);
   assert.equal(paint.includes("electricBlocked({ soc: state.soc, boost: true })"), true);
   const press = app.slice(app.indexOf("function pressMode"), app.indexOf("function press(type)"));
   assert.equal(press.includes('aria-disabled') , true);
-  assert.equal(electricBlocked({ soc: 40.9, boost: false }), true);
-  assert.equal(electricBlocked({ soc: 41, boost: false }), false);
+  assert.equal(electricBlocked({ soc: 22, boost: false }), true);
+  assert.equal(electricBlocked({ soc: 22.1, boost: false }), false);
   assert.equal(electricBlocked({ soc: 15.9, boost: true }), true);
   assert.equal(electricBlocked({ soc: 16.1, boost: true }), false);
 });
@@ -1021,7 +1022,7 @@ test("a pedal under the floor ends the accel hold and Reserve never engages", ()
   const reserve = stepAccel(emptyAccel(), Object.assign({}, base, { now: 0, armed: true, canRun: false, pedalPct: 84 }));
   assert.equal(reserve.plan, "none");
   assert.equal(reserve.state.on, false);
-  const spent = stepAccel(first.state, Object.assign({}, base, { now: 11000, mph: 66, soc: 40 }));
+  const spent = stepAccel(first.state, Object.assign({}, base, { now: 11000, mph: 66, soc: 22 }));
   assert.equal(spent.plan, "none");
   assert.equal(spent.state.on, true);
 });
@@ -1090,7 +1091,7 @@ test("the ten seconds is wall time from the pedal coming off the floor", () => {
 
 test("a spent pack keeps Battery Mode off through regen until the driver presses it", () => {
   const held = stepDrive(drive({ mode: "electric", phase: "battery", soc: 60, previousPlan: "force-off" }), { type: "soc", soc: 60 });
-  const dropped = stepDrive(held.state, { type: "soc", soc: 40 });
+  const dropped = stepDrive(held.state, { type: "soc", soc: 22 });
   assert.equal(dropped.state.spent, true);
   assert.equal(dropped.state.mode, "off");
   const regened = stepDrive(dropped.state, { type: "soc", soc: 70 });
@@ -1206,19 +1207,19 @@ test("engine mode plans force-on at 10, 45, and 50", () => {
   assert.equal(above.plan, "force-on");
 });
 
-test("cycle plans force-on at 40 and 40.5 and force-off at 41", () => {
+test("cycle plans force-on at 22 and 22.5 and force-off at 23", () => {
   let result = stepDrive(drive({ soc: 60 }), { type: "cycle" });
-  result = stepDrive(result.state, { type: "soc", soc: 40 });
+  result = stepDrive(result.state, { type: "soc", soc: 22 });
   assert.equal(result.state.mode, "cycle");
   assert.equal(result.state.phase, "engine");
   assert.equal(result.plan, "force-on");
-  result = stepDrive(result.state, { type: "soc", soc: 40.5 });
+  result = stepDrive(result.state, { type: "soc", soc: 22.5 });
   assert.equal(result.state.phase, "engine");
   assert.equal(result.plan, "force-on");
-  result = stepDrive(result.state, { type: "soc", soc: 41 });
+  result = stepDrive(result.state, { type: "soc", soc: 23 });
   assert.equal(result.state.phase, "engine");
   assert.equal(result.plan, "force-on");
-  result = stepDrive(result.state, { type: "soc", soc: 41 });
+  result = stepDrive(result.state, { type: "soc", soc: 23 });
   assert.equal(result.state.phase, "battery");
   assert.equal(result.plan, "force-off");
 });
@@ -1521,7 +1522,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">100'), true);
+  assert.equal(page.includes('id="app-version">101'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1784,9 +1785,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-100"), true);
-  assert.equal(sw.includes("/js/app.js?v=100"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=70"), true);
+  assert.equal(sw.includes("voltpanel-101"), true);
+  assert.equal(sw.includes("/js/app.js?v=101"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=71"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);

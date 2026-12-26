@@ -45,7 +45,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=70";
+} from "./protocol.js?v=71";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -186,8 +186,8 @@ function resetLinkGate() {
   forceOnRejected = false;
 }
 
-// Battery needs a pack at 41% or above and Battery Reserve a charge above 16%. A button greys out
-// while the pack is too low to start it, and a greyed button sends nothing.
+// Battery needs a charge above 22% and Battery Reserve a charge above 16%. A button greys out
+// while the pack is at or below its floor, and a greyed button sends nothing.
 function setModeBlocked(btn, blocked) {
   if (blocked) btn.setAttribute("aria-disabled", "true");
   else btn.removeAttribute("aria-disabled");

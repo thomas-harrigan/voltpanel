@@ -73,7 +73,7 @@ export function decodePedal(a) {
 }
 
 export function holdFloor(boost) {
-  return boost ? 16 : 40;
+  return boost ? 16 : 22;
 }
 
 // Rpm 1–399 is a crank. The engine-off hold does not continue through it.
@@ -90,14 +90,13 @@ export function freshCharge(parsedSoc) {
   return numeric(parsedSoc);
 }
 
-// A new Electric press needs 41%, or a charge above 16% with Boost. No charge reading
-// stays pressable. lockUntil is not a gate.
+// A new press needs a charge above the button's floor: above 22% for Battery,
+// above 16% with Boost. No charge reading stays pressable. lockUntil is not a gate.
 export function electricBlocked(state) {
   const row = state || {};
   const soc = row.soc;
   if (!numeric(soc)) return false;
-  if (row.boost) return soc <= holdFloor(true);
-  return soc < holdFloor(false) + 1;
+  return soc <= holdFloor(!!row.boost);
 }
 
 function cloneDrive(state) {
@@ -140,7 +139,7 @@ export function restorePhase(mode, saved) {
 function stepSoc(next) {
   const soc = next.soc;
   if (next.boost) {
-    // Battery Reserve at or below 16% lets go the same way Battery Mode lets go at 40:
+    // Battery Reserve at or below 16% lets go the same way Battery Mode lets go at 22:
     // no mode on the bus, and the car runs its own way. It never forces the engine on.
     if (numeric(soc) && soc <= holdFloor(next.boost)) {
       next.mode = "off";
@@ -176,7 +175,7 @@ function stepSoc(next) {
     return engineOn(next);
   }
   if (next.mode === "cycle") {
-    // Two samples at or above 41 turn the battery back on. One keeps engine-on. Below 41 clears the run.
+    // Two samples above the floor (23 for Battery) turn the battery back on. One keeps engine-on. At or below the floor clears the run.
     const backOn = floor + 1;
     if (next.phase !== "engine") {
       next.highRun = 0;
@@ -717,7 +716,7 @@ export function emptyAccel() {
 // above 70% behind the 0-65 curve, Battery Mode lets go and the app releases and sends
 // no mode. The ten seconds runs from the pedal coming off the floor, not from the arm.
 // A spent pack does not get Battery Mode back on its own, and neither does a pack at or
-// under the 40% floor: there the app stays silent until the driver presses it again.
+// under the 22% floor: there the app stays silent until the driver presses it again.
 export function stepAccel(state, event) {
   const row = Object.assign(emptyAccel(), state || {});
   const e = event || {};
@@ -823,7 +822,7 @@ export function linkCommand(input) {
 }
 
 // May the floored curve run? Battery Reserve never runs it and never forces the engine
-// on, so the answer there is always no. Battery Mode runs the curve only above the 40%
+// on, so the answer there is always no. Battery Mode runs the curve only above the 22%
 // floor; at or under that floor the app releases and sends no mode. An unknown charge
 // reading is not under the floor, so it still passes.
 export function floorCommandsEngine(boost, soc) {
