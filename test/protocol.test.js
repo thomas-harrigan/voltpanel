@@ -1521,7 +1521,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">99'), true);
+  assert.equal(page.includes('id="app-version">100'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1784,8 +1784,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-99"), true);
-  assert.equal(sw.includes("/js/app.js?v=99"), true);
+  assert.equal(sw.includes("voltpanel-100"), true);
+  assert.equal(sw.includes("/js/app.js?v=100"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1948,4 +1948,13 @@ test("a probe that answers but never delivers data re-opens the session", () => 
   assert.equal(watch.includes("for (const cmd of INIT) enqueue(cmd, \"init\");"), true);
   assert.equal(watch.includes("startPoll();"), true);
   assert.equal(app.includes("armSessionWatch(next);"), true);
+});
+
+test("startPoll keeps re-arming when a tick yields no job, so no mode selection can starve the poll", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const poll = app.slice(app.indexOf("function startPoll()"), app.indexOf("async function attach"));
+  assert.equal(poll.includes("if (!queue.length) queueNextRead();"), true);
+  assert.equal(poll.includes("if (!busy && queue.length) setTimeout(pump, 0);"), true);
+  assert.equal(poll.includes("else setTimeout(startPoll, 200);"), true);
+  assert.equal(poll.includes("else if (busy) setTimeout(startPoll, 200);"), false);
 });

@@ -1115,7 +1115,7 @@ function startPoll() {
   if (holdPoll || probing || !writeChar) return;
   if (!queue.length) queueNextRead();
   if (!busy && queue.length) setTimeout(pump, 0);
-  else if (busy) setTimeout(startPoll, 200);
+  else setTimeout(startPoll, 200);
 }
 
 async function attach(next) {
