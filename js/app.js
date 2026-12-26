@@ -289,7 +289,8 @@ function paintLive() {
     paintEconomy(economy(state));
     paintModes();
     paintFloor();
-  } catch {
+  } catch (err) {
+    if (new URLSearchParams(location.search).has("debug")) document.title = `paint ${err && err.message}`;
     /* the poll keeps running; the next reply repaints */
   }
 }
@@ -637,6 +638,9 @@ function bluetoothMissing() {
 }
 
 function paintConnect(row) {
+  if (new URLSearchParams(location.search).has("debug")) {
+    document.title = `debug busy=${busy} probing=${probing} write=${!!writeChar} prompt=${promptSeen} live=${state.live} q=${queue.length} header=${header}`;
+  }
   const face = connectFace(row);
   const node = connectBtn.querySelector(".face");
   if (node && node.textContent !== face.label) node.textContent = face.label;
@@ -729,6 +733,7 @@ function armSessionWatch(next) {
       if (ready) {
         for (const cmd of INIT) enqueue(cmd, "init");
         startPoll();
+        armSessionWatch(next);
       }
     }
   }, 4000);
@@ -869,6 +874,8 @@ async function pump() {
   }
   try {
     onReply(job, text, timedOut);
+  } catch (err) {
+    if (new URLSearchParams(location.search).has("debug")) document.title = `onReply ${err && err.message}`;
   } finally {
     busy = false;
   }
@@ -1021,6 +1028,9 @@ function onNotify(event) {
 }
 
 function onReply(job, text, timedOut) {
+  if (new URLSearchParams(location.search).has("debug")) {
+    document.title = `reply ${job && job.tag} ${job && job.cmd} to=${timedOut} text=${String(text).slice(0, 40)}`;
+  }
   if (job.cmd === "ATZ") header = "";
   if (job.tag === "hold" && !timedOut && holdRefused(text)) {
     queue = onHoldRefused(queue, false).queue;
