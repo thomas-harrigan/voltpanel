@@ -878,7 +878,10 @@ async function pump() {
   } finally {
     busy = false;
   }
-  if (probing || !writeChar) return;
+  if (probing || !writeChar) {
+    setTimeout(startPoll, 200);
+    return;
+  }
   if (!queue.length) queueNextRead();
   if (queue.length) setTimeout(pump, 0);
   else setTimeout(startPoll, 200);
@@ -1111,7 +1114,10 @@ function onReply(job, text, timedOut) {
 }
 
 function startPoll() {
-  if (holdPoll || probing || !writeChar) return;
+  if (holdPoll || probing || !writeChar) {
+    setTimeout(startPoll, 200);
+    return;
+  }
   if (!queue.length) queueNextRead();
   if (!busy && queue.length) setTimeout(pump, 0);
   else setTimeout(startPoll, 200);

@@ -1518,7 +1518,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">102'), true);
+  assert.equal(page.includes('id="app-version">103'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1755,8 +1755,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-102"), true);
-  assert.equal(sw.includes("/js/app.js?v=102"), true);
+  assert.equal(sw.includes("voltpanel-103"), true);
+  assert.equal(sw.includes("/js/app.js?v=103"), true);
   assert.equal(sw.includes("/js/protocol.js?v=72"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1928,4 +1928,15 @@ test("startPoll keeps re-arming when a tick yields no job, so no mode selection 
   assert.equal(poll.includes("if (!busy && queue.length) setTimeout(pump, 0);"), true);
   assert.equal(poll.includes("else setTimeout(startPoll, 200);"), true);
   assert.equal(poll.includes("else if (busy) setTimeout(startPoll, 200);"), false);
+});
+
+test("a gated startPoll re-arms instead of dying, so no-mode data does not wait for a mode press", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const poll = app.slice(app.indexOf("function startPoll()"), app.indexOf("async function attach"));
+  assert.equal(poll.includes("if (holdPoll || probing || !writeChar) {"), true);
+  assert.equal(poll.includes("if (holdPoll || probing || !writeChar) return;"), false);
+  assert.equal(poll.includes("setTimeout(startPoll, 200);"), true);
+  const pump = app.slice(app.indexOf("async function pump()"), app.indexOf("function clearQueue()"));
+  assert.equal(pump.includes("if (probing || !writeChar) {"), true);
+  assert.equal(pump.includes("if (probing || !writeChar) return;"), false);
 });
