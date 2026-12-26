@@ -512,7 +512,6 @@ export function milesPerHour(speedKmh) {
 // armed. 70 is what wide open actually reads.
 export const FLOOR_PCT = 70;
 export const FLOOR_HOLD_MS = 10000;
-export const START_HOLD_MS = 10000;
 export const ACCEL_RUN_MS = 10000;
 export const FLOOR_GAP_MS = 4000;
 export const FLOOR_TOP_MPH = 65;
@@ -524,19 +523,15 @@ export function curveMph(prevMph, dtSeconds) {
 }
 
 export function emptyStart() {
-  return { until: 0, stopped: false, seen: false, caught: false, ran: false, fired: false };
+  return { caught: false, ran: false };
 }
 
-// The engine is forced on exactly once per link, for ten seconds, when the app first
-// connects. The first stopped sample, rpm leaving 0, or the first sample still in the
-// crank band starts that clock. Nothing re-arms it: a later stop, a later crank, or
-// Battery Mode coming back does not start the ten seconds over. ran stays set after two
-// samples at or above 400, including after rpm returns to 0. Rpm 0 or a missed reading
-// does not end the clock early. A crank still turning at ten seconds stays on it until
-// the engine catches or rpm returns to 0.
+// No start window: nothing forces the engine on when a link opens. This only
+// tracks the catch, so linkCommand knows whether the engine has ever run on this
+// link: ran stays set after two consecutive samples at or above 400, including
+// after rpm returns to 0, and a single sample under 400 clears the catch only.
 export function startAssist(state, event) {
   const row = Object.assign(emptyStart(), state || {});
-  const now = event && typeof event.now === "number" && Number.isFinite(event.now) ? event.now : 0;
   const rpm = event && typeof event.rpm === "number" && Number.isFinite(event.rpm) ? event.rpm : null;
   const previousRpm = event && typeof event.previousRpm === "number" && Number.isFinite(event.previousRpm) ? event.previousRpm : null;
   if (rpm != null && rpm < 400) row.caught = false;
@@ -544,29 +539,6 @@ export function startAssist(state, event) {
     row.caught = true;
     row.ran = true;
   }
-  const armed = row.until > 0;
-  const timeOpen = armed && now < row.until;
-  const extend = armed && now >= row.until && !row.caught && rpm !== 0;
-  if (timeOpen || extend) {
-    if (rpm === 0) row.stopped = true;
-    else if (rpm != null && rpm > 0) row.stopped = false;
-    return { state: row, plan: "force-on" };
-  }
-  if (armed && now >= row.until) row.until = 0;
-  if (rpm == null) return { state: row, plan: "none" };
-  if (row.fired === true) return { state: row, plan: "none" };
-  const firstLook = !row.seen;
-  const firstCrank = firstLook && rpm > 0 && rpm < 400;
-  const firstStop = firstLook && rpm === 0;
-  row.seen = true;
-  if (firstStop || firstCrank || (row.stopped && rpm > 0)) {
-    row.stopped = rpm === 0;
-    row.caught = false;
-    row.fired = true;
-    row.until = now + START_HOLD_MS;
-    return { state: row, plan: "force-on" };
-  }
-  if (rpm === 0) row.stopped = true;
   return { state: row, plan: "none" };
 }
 
@@ -772,27 +744,21 @@ function desiredHold(mode, phase) {
   return "none";
 }
 
-// The engine-on frame goes out from the ten-second start window only when a mode is
-// selected, never under Battery Reserve and never on a dark row, and from the Engine
-// Mode hold, which is re-asserted every two seconds for as long as the button is
-// pressed, at every rpm and every charge level. A dark row sends no engine-on frame:
-// the frame latches in the HPCM, and the car's own engine demand then answers Engine
-// Not Available until the diagnostic session ends, which outlives a key restart. The
-// car starts on its own, so a dark row has nothing to force. Nothing else forces the
-// engine on: the floored curve and every low-battery condition release and send no
-// mode. A selected mode alone sends nothing but its own hold. Electric sends
-// engine-off, and a latched pack stays silent because the car runs Mountain Mode on
-// its own. Leaving a forced state always releases, so one release frame hands the
+// The engine-on frame goes out from the Engine Mode hold only, re-asserted every
+// two seconds for as long as the button is pressed, at every rpm and every charge
+// level. A dark row sends no engine-on frame: the frame latches in the HPCM, and
+// the car's own engine demand then answers Engine Not Available until the
+// diagnostic session ends, which outlives a key restart. The car starts on its
+// own, so a dark row has nothing to force. Nothing else forces the engine on:
+// the floored curve and every low-battery condition release and send no mode. A
+// selected mode alone sends nothing but its own hold. Electric sends engine-off,
+// and a latched pack stays silent because the car runs Mountain Mode on its
+// own. Leaving a forced state always releases, so one release frame hands the
 // computer back instead of letting the override sit on the bus until the session
 // times out. A 0 that follows a crank sample sends nothing.
 export function linkCommand(input) {
   const row = input || {};
   const mode = row.mode === "electric" || row.mode === "engine" || row.mode === "cycle" ? row.mode : "off";
-  // Battery Reserve never engages the engine, and neither does a dark row: the
-  // ten-second start window is skipped for both, so a stop or a crank there cannot
-  // put the engine-on frame on the bus. Only a selected mode takes the window's frame.
-  const starting = row.boost === true ? false : row.starting === true;
-  if (starting && mode !== "off") return "force-on";
   const holdOn = mode === "engine" || (mode === "cycle" && row.phase === "engine");
   // A release plan hands the car back whatever the app put on the bus, and no mode
   // selected is no reason to keep an override: the engine-on frame from the start

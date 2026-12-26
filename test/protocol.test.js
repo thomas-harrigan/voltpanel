@@ -51,7 +51,6 @@ import {
   linkCommand,
   emptyStart,
   startAssist,
-  START_HOLD_MS,
   unusedPack,
   pollTick,
   commitWrite,
@@ -540,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=71"), true);
+  assert.equal(app.includes("protocol.js?v=72"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (fromFloor) considerOn(true);'), true);
   assert.equal(app.includes("01 49"), true);
@@ -1033,20 +1032,17 @@ test("the floored curve never puts the engine-on frame on the bus", () => {
   assert.equal(app.includes("stretchOn"), false);
   assert.equal(app.includes("floorBus"), false);
   assert.equal(src.includes("floorBus"), false);
-  // The engine-on frames are the ten-second start window with a mode selected and the
-  // Engine Mode hold. Reserve skips the window, and so does the dark row: a frame with
-  // no mode latches in the HPCM and the car answers Engine Not Available to its own
-  // engine demand until the session ends.
+  // The engine-on frames are the Engine Mode hold only. A frame with no mode latches
+  // in the HPCM and the car answers Engine Not Available to its own engine demand
+  // until the session ends.
   const command = src.slice(src.indexOf("function linkCommand"), src.indexOf("// May the floored curve run"));
   assert.equal(command.includes("row.stretch"), false);
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: false, rpm: 900 }), "none");
   // The engine is running, so it has caught: the engine-off hold may go out.
   assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "force-off", starting: false, rpm: 900, previousRpm: 900, ran: true }), "force-off");
   assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "force-on", starting: false, rpm: 900 }), "none");
-  // The dark row skips the start window: it sends no engine-on frame of its own.
-  assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: true, rpm: 0 }), "none");
-  // A selected mode still takes the window's frame.
-  assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "none", starting: true, rpm: 0 }), "force-on");
+  // No start window: a selected mode sends no engine-on frame on connect.
+  assert.equal(linkCommand({ mode: "electric", phase: "battery", plan: "none", starting: true, rpm: 0 }), "none");
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: true, boost: true, rpm: 0 }), "none");
 });
 
@@ -1240,7 +1236,7 @@ test("a refused hold keeps the selected mode and does not pulse the engine on", 
   assert.equal(stopped.queue.some((item) => item.tag === "hold"), false);
 });
 
-test("the start window holds engine-on and engine-off waits for the catch", () => {
+test("engine-off waits for the catch", () => {
   // A crank sample before the engine has caught gets no engine-off. Force-off sent while
   // the engine is starting cuts that start, and an unfinished start is the latch that
   // only a key cycle clears.
@@ -1268,7 +1264,7 @@ test("the start window holds engine-on and engine-off waits for the catch", () =
     samples: [50, 50],
     ageMs: 5000,
   });
-  assert.equal(held, "force-on");
+  assert.equal(held, "none");
   // Parked with the engine never running: nothing has caught, so nothing goes out.
   const stopped = linkCommand({
     mode: "electric",
@@ -1345,9 +1341,10 @@ test("no engine-off frame goes out before the catch, and none during any crank",
   assert.equal(link.includes("rpm > 0 && rpm < 400"), true);
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes("ran: startRun.ran === true"), true);
+  assert.equal(app.includes("starting:"), false);
 });
 
-test("a selected mode sends its hold and the window frame; a dark row never forces the engine on", () => {
+test("a selected mode sends its hold; a dark row never forces the engine on", () => {
   const parked = linkCommand({
     mode: "engine",
     phase: "engine",
@@ -1425,7 +1422,7 @@ test("a selected mode sends its hold and the window frame; a dark row never forc
     rpm: 200,
     previousRpm: 0,
     samples: [50, 50],
-  }), "force-on");
+  }), "none");
   const src = readFileSync(new URL("../js/protocol.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const link = src.slice(src.indexOf("export function linkCommand"), src.indexOf("export function floorCommandsEngine"));
@@ -1436,7 +1433,6 @@ test("a selected mode sends its hold and the window frame; a dark row never forc
   assert.equal(app.includes("engineAt"), false);
   assert.equal(app.includes("engagementOpen"), false);
   assert.equal(app.includes("firstStart"), false);
-  assert.equal(START_HOLD_MS, 10000);
 });
 
 test("Cycle's engine side holds the engine on", () => {
@@ -1522,7 +1518,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">101'), true);
+  assert.equal(page.includes('id="app-version">102'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1537,30 +1533,22 @@ test("Cycle's engine side holds the engine on", () => {
   assert.equal(silent.includes('job.tag === "release"'), true);
 });
 
-test("a car start holds engine-on for 10 seconds without a restart or a pause", () => {
-  assert.equal(START_HOLD_MS, 10000);
+test("startAssist tracks the catch only: no plan, no window", () => {
   let step = startAssist(emptyStart(), { rpm: 0, now: 0 });
-  assert.equal(step.plan, "force-on");
-  assert.equal(step.state.until, 10000);
+  assert.equal(step.plan, "none");
+  assert.equal(step.state.ran, false);
   step = startAssist(step.state, { rpm: 200, previousRpm: 0, now: 1000 });
-  assert.equal(step.plan, "force-on");
-  assert.equal(step.state.until, 10000);
-  step = startAssist(step.state, { rpm: 0, previousRpm: 200, now: 2000 });
-  assert.equal(step.plan, "force-on");
-  assert.equal(step.state.until, 10000);
-  step = startAssist(step.state, { rpm: 180, previousRpm: 0, now: 3000 });
-  assert.equal(step.plan, "force-on");
-  assert.equal(step.state.until, 10000);
-  step = startAssist(step.state, { rpm: null, now: 4000 });
-  assert.equal(step.plan, "force-on");
-  assert.equal(step.state.until, 10000);
-  step = startAssist(step.state, { rpm: 900, previousRpm: 180, now: 5000 });
-  assert.equal(step.plan, "force-on");
-  step = startAssist(step.state, { rpm: 950, previousRpm: 900, now: 6000 });
-  assert.equal(step.plan, "force-on");
+  assert.equal(step.plan, "none");
+  assert.equal(step.state.ran, false);
+  step = startAssist(step.state, { rpm: 900, previousRpm: 200, now: 2000 });
+  assert.equal(step.plan, "none");
+  assert.equal(step.state.ran, false);
+  step = startAssist(step.state, { rpm: 950, previousRpm: 900, now: 3000 });
+  assert.equal(step.plan, "none");
   assert.equal(step.state.caught, true);
   assert.equal(step.state.ran, true);
-  const after = startAssist(step.state, { rpm: 0, previousRpm: 950, now: 7000 });
+  const after = startAssist(step.state, { rpm: 0, previousRpm: 950, now: 4000 });
+  assert.equal(after.plan, "none");
   assert.equal(after.state.ran, true);
   // ran false: a start that has not caught gets no engine-off, or the cut latches.
   assert.equal(linkCommand({
@@ -1578,34 +1566,16 @@ test("a car start holds engine-on for 10 seconds without a restart or a pause", 
     rpm: 200,
     ran: false,
   }), "none");
-  step = startAssist(step.state, { rpm: 950, previousRpm: 950, now: 10000 });
-  assert.equal(step.plan, "none");
-  let crankingLate = startAssist(emptyStart(), { rpm: 0, now: 0 });
-  crankingLate = startAssist(crankingLate.state, { rpm: 220, previousRpm: 0, now: 1000 });
-  crankingLate = startAssist(crankingLate.state, { rpm: 250, previousRpm: 220, now: 12000 });
-  assert.equal(crankingLate.plan, "force-on");
-  crankingLate = startAssist(crankingLate.state, { rpm: 0, previousRpm: 250, now: 13000 });
-  assert.equal(crankingLate.plan, "none");
-  const running = startAssist(emptyStart(), { rpm: 1500, now: 0 });
-  assert.equal(running.plan, "none");
   const cranking = startAssist(emptyStart(), { rpm: 200, now: 500 });
-  assert.equal(cranking.plan, "force-on");
-  assert.equal(cranking.state.until, 10500);
-  const laterStop = startAssist(running.state, { rpm: 0, previousRpm: 1500, now: 2000 });
-  assert.equal(laterStop.plan, "none");
+  assert.equal(cranking.plan, "none");
+  assert.equal(cranking.state.ran, false);
 });
 
-test("the start window sends engine-on in every selected mode, and the dark row skips it", () => {
-  for (const mode of ["electric", "engine", "cycle"]) {
-    assert.equal(linkCommand({ mode, phase: "battery", plan: "force-off", starting: true, rpm: 0 }), "force-on");
+test("no start window sends engine-on on connect", () => {
+  for (const mode of ["electric", "cycle"]) {
+    assert.equal(linkCommand({ mode, phase: "battery", plan: "force-off", starting: true, rpm: 0 }), "none");
   }
-  // The dark row sends no engine-on frame from the window: the frame latches in the
-  // HPCM and the car then answers Engine Not Available to its own engine demand until
-  // the diagnostic session ends, which outlives a key restart.
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "force-off", starting: true, rpm: 0 }), "none");
-  // Outside the start window the dark row sends nothing and Electric sends its
-  // engine-off hold or nothing, while Engine Mode and Cycle's engine phase hold the
-  // engine on at every rpm.
   assert.notEqual(linkCommand({ mode: "off", phase: "battery", plan: "force-off", starting: false, stretch: true, rpm: 0 }), "force-on");
   assert.notEqual(linkCommand({ mode: "off", phase: "battery", plan: "force-off", rpm: 900, previousRpm: 900 }), "force-on");
   assert.notEqual(linkCommand({ mode: "electric", phase: "battery", plan: "force-off", starting: false, stretch: true, rpm: 0 }), "force-on");
@@ -1785,9 +1755,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-101"), true);
-  assert.equal(sw.includes("/js/app.js?v=101"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=71"), true);
+  assert.equal(sw.includes("voltpanel-102"), true);
+  assert.equal(sw.includes("/js/app.js?v=102"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=72"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
@@ -1802,8 +1772,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("row.open"), false);
   assert.equal(gate.includes("if (stretchOn())"), false);
   assert.equal(app.includes("startAssist(startRun"), true);
-  assert.equal(app.includes("starting: started.plan === \"force-on\""), true);
   assert.equal(app.includes("ran: startRun.ran === true"), true);
+  assert.equal(app.includes("starting:"), false);
   const holdNow = app.slice(app.indexOf("function considerHold"), app.indexOf("function enact"));
   assert.equal(holdNow.includes('gate === "release"'), true);
   assert.equal(holdNow.includes("chargeStable()"), false);

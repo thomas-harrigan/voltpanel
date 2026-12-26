@@ -45,7 +45,7 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=71";
+} from "./protocol.js?v=72";
 import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
 
 const $ = (id) => document.getElementById(id);
@@ -507,7 +507,6 @@ function driveEnact(plan, stopHold) {
     plan,
     boost: drive.boost === true,
     latched: packLatched,
-    starting: started.plan === "force-on",
     ran: startRun.ran === true,
     rpm: proofRpm,
     previousRpm,
