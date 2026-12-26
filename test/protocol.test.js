@@ -1049,15 +1049,17 @@ test("the floored curve never puts the engine-on frame on the bus", () => {
   assert.equal(linkCommand({ mode: "off", phase: "battery", plan: "none", starting: true, boost: true, rpm: 0 }), "none");
 });
 
-test("a page reload re-attaches to the live adapter and puts no mode on the bus", () => {
+test("a saved adapter re-attaches on first tap, like Tahoe, and puts no mode on the bus", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
-  assert.equal(app.includes("resumeLive();"), true);
-  const fn = app.slice(app.indexOf("async function resumeLive"), app.indexOf("function disconnect()"));
-  assert.equal(fn.includes("getLiveDevice"), true);
-  assert.equal(fn.includes("if (!next || userGone || device) return;"), true);
-  assert.equal(fn.includes("for (let attempt = 0; attempt < 2; attempt += 1)"), true);
-  assert.equal(fn.includes("await attach(next)"), true);
-  assert.equal(fn.includes("await noteConnectError(new Error(\"no reply\"))"), true);
+  // ble-link / Bluefy have no getDevices / getLiveDevice; the picker is the
+  // only way back, and the saved id gates the first-tap retry like Tahoe.
+  assert.equal(app.includes("getLiveDevice"), false);
+  assert.equal(app.includes("async function reconnectSaved()"), true);
+  const fn = app.slice(app.indexOf("async function reconnectSaved()"), app.indexOf("function disconnect()"));
+  assert.equal(fn.includes("navigator.bluetooth.getDevices"), true);
+  assert.equal(fn.includes('localStorage.getItem("voltpanel.device")'), true);
+  assert.equal(fn.includes("await attach(saved)"), true);
+  assert.equal(app.includes('addEventListener("pointerdown"'), true);
   // The drive starts empty, so the re-attach path has no mode to re-assert.
   assert.equal(app.includes("function loadDrive()"), true);
   const load = app.slice(app.indexOf("function loadDrive"), app.indexOf("function loadTrip"));
@@ -1519,7 +1521,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">95'), true);
+  assert.equal(page.includes('id="app-version">97'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1770,7 +1772,7 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes('addEventListener("pagehide", saveTrip)'), true);
   assert.equal(app.includes('addEventListener("freeze", saveTrip)'), true);
   assert.equal(app.includes("resumeLink"), false);
-  assert.equal(app.includes("reconnectSaved"), false);
+  assert.equal(app.includes("async function reconnectSaved()"), true);
   assert.equal(app.includes("typeof AndroidBLE"), true);
   assert.equal(app.includes('title: "Volt"'), true);
   const miss = app.slice(app.indexOf('job.tag === "rpm" && timedOut'), app.indexOf("const parsed"));
@@ -1782,8 +1784,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-95"), true);
-  assert.equal(sw.includes("/js/app.js?v=95"), true);
+  assert.equal(sw.includes("voltpanel-97"), true);
+  assert.equal(sw.includes("/js/app.js?v=97"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1873,22 +1875,18 @@ test("letting go of a hold releases it, and disconnect always releases", () => {
   assert.equal(app.split("if (lettingGo) return;").length - 1, 3);
 });
 
-test("a drop stays dead until a tap, so only one phone commands the car", () => {
+test("a drop retries the link like Tahoe, capped, until a tap takes over", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const drop = app.slice(app.indexOf("function onLinkDrop"), app.indexOf("function openSettings"));
-  // No retry loop: an unexpected drop clears the link and waits for a tap.
-  // A retry that re-attaches on its own steals the adapter back from the
-  // phone that just took it, and a retry flag makes the Connect tap let go
-  // instead of opening the picker.
-  assert.equal(drop.includes("scheduleRetry"), false);
-  assert.equal(drop.includes("userGone = true;"), true);
-  assert.equal(drop.includes("reconnecting = false;"), true);
-  assert.equal(app.includes("function scheduleRetry"), false);
-  assert.equal(app.includes("function scheduleProbe"), false);
+  // An unexpected drop retries (capped by reconnectPlan), a user drop does not.
+  assert.equal(drop.includes("scheduleRetry(next)"), true);
+  assert.equal(drop.includes("if (userGone)"), true);
+  assert.equal(app.includes("function scheduleRetry(next)"), true);
+  assert.equal(app.includes("reconnectPlan({ userDisconnect: userGone, attempts: retryCount })"), true);
   const attach = app.slice(app.indexOf("async function attach"), app.indexOf("function bindGatt"));
-  // Bluefy fires gattserverdisconnected when connect() runs on a live GATT,
-  // so an already-connected device re-opens the session instead of re-connecting.
-  assert.equal(attach.includes("next.gatt.connected ? next.gatt : await next.gatt.connect()"), true);
+  // Same as Tahoe: gatt.connect() always, even on a live GATT.
+  assert.equal(attach.includes("const server = await next.gatt.connect();"), true);
+  assert.equal(attach.includes("next.gatt.connected ? next.gatt : await next.gatt.connect()"), false);
   // And a stale attach (a drop during the await) must not keep going.
   assert.equal(attach.includes("if (generation !== linkGen) return;"), true);
   // A no-prompt openSession fails the attach, so the Connect tap reports it

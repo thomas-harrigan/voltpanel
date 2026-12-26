@@ -23,6 +23,7 @@ import {
   stepDrive,
   noteVoltFuel,
   promptAfterTimeout,
+  reconnectPlan,
   takePrompt,
   tripRecord,
   tripStep,
@@ -733,6 +734,39 @@ function clearProof() {
   startRun = emptyStart();
 }
 
+function scheduleRetry(next) {
+  const mine = ++retryGen;
+  const plan = reconnectPlan({ userDisconnect: userGone, attempts: retryCount });
+  if (!plan.retry || radioOn === false) {
+    reconnecting = false;
+    statusError = "";
+    paintAdapter();
+    releaseWake();
+    return;
+  }
+  retryCount += 1;
+  reconnecting = true;
+  statusError = "";
+  paintAdapter();
+  clearRetry();
+  retryTimer = setTimeout(() => {
+    retryTimer = 0;
+    if (mine !== retryGen || userGone || device !== next) return;
+    attach(next).then(() => {
+      if (mine !== retryGen || userGone || device !== next) return;
+    }).catch(() => {
+      if (mine !== retryGen || userGone || device !== next) return;
+      if (noReply && device.gatt && device.gatt.connected) {
+        reconnecting = false;
+        retryCount = 0;
+        paintAdapter();
+        return;
+      }
+      scheduleRetry(next);
+    });
+  }, plan.wait);
+}
+
 function onLinkDrop(next) {
   if (device !== next) return;
   clearProof();
@@ -755,15 +789,13 @@ function onLinkDrop(next) {
   buffer = "";
   discardNext = false;
   dropWaiters();
-  userGone = true;
-  retryGen += 1;
-  clearRetry();
-  reconnecting = false;
-  retryCount = 0;
-  statusError = "";
-  releaseWake();
-  stopSilentAudio();
-  paintAdapter();
+  if (userGone) {
+    reconnecting = false;
+    statusError = "";
+    paintAdapter();
+    return;
+  }
+  scheduleRetry(next);
 }
 
 function openSettings() {
@@ -1053,10 +1085,7 @@ function startPoll() {
 async function attach(next) {
   const generation = linkGen;
   clearQueue();
-  // Bluefy (iOS) fires gattserverdisconnected when gatt.connect() is called on
-  // an already-connected device, which re-enters onLinkDrop and loops the retry.
-  // A retry on a live GATT must re-open the session, not re-connect it.
-  const server = next.gatt.connected ? next.gatt : await next.gatt.connect();
+  const server = await next.gatt.connect();
   if (generation !== linkGen) return;
   let write = null;
   let notify = null;
@@ -1121,31 +1150,16 @@ async function connectPicker() {
   await attach(next);
 }
 
-// A page reload keeps the adapter linked. Re-attach to the live GATT instead of
-// connecting again, so a refresh never drops the VEEPACK. No mode goes out: the
-// drive starts empty and waits for a button. A failed probe retries once on the
-// same live GATT, so a slow first answer does not leave the adapter linked but
-// silent until a tap.
-async function resumeLive() {
-  if (bluetoothMissing() || typeof navigator.bluetooth.getLiveDevice !== "function") return;
-  const mine = ++retryGen;
-  let next = null;
-  try {
-    next = await navigator.bluetooth.getLiveDevice();
-  } catch {
-    return;
-  }
-  if (!next || userGone || device) return;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (mine !== retryGen || userGone) return;
-    try {
-      await attach(next);
-      return;
-    } catch {
-      if (attempt === 0 && !userGone && device && device.gatt && device.gatt.connected) await wait(500);
-    }
-  }
-  await noteConnectError(new Error("no reply"));
+// ble-link / Bluefy have no getDevices: only the picker re-finds the
+// adapter. Keep the saved id so a tap can try the picker again.
+async function reconnectSaved() {
+  if (bluetoothMissing() || !navigator.bluetooth.getDevices) return;
+  const id = localStorage.getItem("voltpanel.device");
+  if (!id) return;
+  const list = await navigator.bluetooth.getDevices();
+  const saved = list.find((item) => item.id === id);
+  if (!saved) return;
+  await attach(saved);
 }
 
 // Disconnect always releases. A hold or a force-on left on the bus stays in the computer
@@ -1562,7 +1576,16 @@ function boot() {
     radioOn = value;
     paintAdapter();
   });
-  resumeLive();
+  document.addEventListener("pointerdown", () => {
+    let saved = "";
+    try { saved = localStorage.getItem("voltpanel.device") || ""; } catch { saved = ""; }
+    if (sessionUp()) holdWake();
+    if (!writeChar && !reconnecting && saved) {
+      userGone = false;
+      holdWake();
+      reconnectSaved().catch((err) => noteConnectError(err));
+    }
+  }, { once: true });
 }
 
 for (const key of Object.keys(GAUGES)) {
