@@ -1521,7 +1521,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">97'), true);
+  assert.equal(page.includes('id="app-version">98'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1784,8 +1784,8 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-97"), true);
-  assert.equal(sw.includes("/js/app.js?v=97"), true);
+  assert.equal(sw.includes("voltpanel-98"), true);
+  assert.equal(sw.includes("/js/app.js?v=98"), true);
   assert.equal(sw.includes("/js/protocol.js?v=70"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
@@ -1910,7 +1910,9 @@ test("openSession keeps probing behind the gate, so the poll cannot steal the AT
   assert.equal(session.includes("let ok = await probePrompt();"), true);
   assert.equal(session.includes("writeMethodIndex += 1;"), true);
   assert.equal(session.includes("ok = await probePrompt();"), true);
-  // A bad startNotifications still throws out of the session, like Tahoe.
+  // A bad startNotifications does not kill the session: the listener is
+  // already on, and the probe still runs behind the gate.
+  assert.equal(session.includes("} catch {\n      /* listener is on"), true);
   assert.equal(session.includes("throw err"), true);
 });
 
@@ -1936,4 +1938,14 @@ test("engine stretch miles stay on the trip and off the electric miles", () => {
   const many = tripStep({ miles: 3, electricMiles: 2 }, { mph: 60, rpm: 100, dt: 60, engine: true });
   assert.equal(many.miles, 4);
   assert.equal(many.electricMiles, 2);
+});
+
+test("a probe that answers but never delivers data re-opens the session", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const watch = app.slice(app.indexOf("function armSessionWatch"), app.indexOf("async function noteConnectError"));
+  assert.equal(watch.includes("if (state.live) return;"), true);
+  assert.equal(watch.includes("await openSession()"), true);
+  assert.equal(watch.includes("for (const cmd of INIT) enqueue(cmd, \"init\");"), true);
+  assert.equal(watch.includes("startPoll();"), true);
+  assert.equal(app.includes("armSessionWatch(next);"), true);
 });

@@ -714,6 +714,26 @@ async function releaseWake() {
   try { await sentinel.release(); } catch { /* already released */ }
 }
 
+// The probe answered but no poll has landed: the session is stuck on a
+// dead notify. Re-open the session once; if it still stalls, the drop
+// handler retries the link. A healthy poll clears this by itself.
+let sessionWatch = 0;
+function armSessionWatch(next) {
+  clearTimeout(sessionWatch);
+  sessionWatch = setTimeout(async () => {
+    if (!next || device !== next || userGone) return;
+    if (state.live) return;
+    if (promptSeen && !probing) {
+      const ready = await openSession();
+      if (device !== next || userGone) return;
+      if (ready) {
+        for (const cmd of INIT) enqueue(cmd, "init");
+        startPoll();
+      }
+    }
+  }, 4000);
+}
+
 async function noteConnectError(err) {
   if (noReply && device && device.gatt && device.gatt.connected) {
     reconnecting = false;
@@ -769,6 +789,8 @@ function scheduleRetry(next) {
 
 function onLinkDrop(next) {
   if (device !== next) return;
+  clearTimeout(sessionWatch);
+  sessionWatch = 0;
   clearProof();
   resetLinkGate();
   linkGen += 1;
@@ -957,7 +979,11 @@ async function openSession() {
   notifyChar.removeEventListener("characteristicvaluechanged", onNotify);
   notifyChar.addEventListener("characteristicvaluechanged", onNotify);
   try {
-    await notifyChar.startNotifications();
+    try {
+      await notifyChar.startNotifications();
+    } catch {
+      /* listener is on: a notify that lands later still drains the buffer */
+    }
     await wait(400);
     if (mine !== linkGen || !writeChar) return false;
     let ok = await probePrompt();
@@ -1124,6 +1150,7 @@ async function attach(next) {
   paintAdapter();
   for (const cmd of INIT) enqueue(cmd, "init");
   startPoll();
+  armSessionWatch(next);
   socWindow = [];
   linkReadyAt = Date.now();
   packLatched = false;
@@ -1184,6 +1211,8 @@ async function letGo() {
 }
 
 function disconnect() {
+  clearTimeout(sessionWatch);
+  sessionWatch = 0;
   userGone = true;
   retryGen += 1;
   clearRetry();
