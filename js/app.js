@@ -852,7 +852,10 @@ function queueNextRead() {
 }
 
 async function pump() {
-  if (busy || probing || !queue.length || !writeChar) return;
+  if (busy || probing || !queue.length || !writeChar) {
+    setTimeout(startPoll, 200);
+    return;
+  }
   busy = true;
   const job = queue.shift();
   let text = "";
@@ -877,6 +880,7 @@ async function pump() {
     if (new URLSearchParams(location.search).has("debug")) document.title = `onReply ${err && err.message}`;
   } finally {
     busy = false;
+    paintLive();
   }
   if (probing || !writeChar) {
     setTimeout(startPoll, 200);
@@ -941,7 +945,12 @@ async function transact(cmd, timeout) {
       finish("", new Error("timeout"));
     }, timeout);
     waiters.push(finish);
-    writeChunks(cmd).catch(() => finish(""));
+    writeChunks(cmd).then(() => {
+      if (new URLSearchParams(location.search).has("debug")) document.title = `wrote ${cmd} waiters=${waiters.length} buffer=${buffer.length}`;
+    }).catch((err) => {
+      if (new URLSearchParams(location.search).has("debug")) document.title = `write fail ${cmd} ${err && err.message}`;
+      finish("");
+    });
   });
 }
 
@@ -1110,7 +1119,6 @@ function onReply(job, text, timedOut) {
   } else {
     driveEnact(finalPlan(keptPlan()), job.tag === "rpm" && !timedOut);
   }
-  paintLive();
 }
 
 function startPoll() {
@@ -1121,6 +1129,7 @@ function startPoll() {
   if (!queue.length) queueNextRead();
   if (!busy && queue.length) setTimeout(pump, 0);
   else setTimeout(startPoll, 200);
+  if (new URLSearchParams(location.search).has("debug")) document.title = `poll busy=${busy} q=${queue.length} live=${state.live} header=${header}`;
 }
 
 async function attach(next) {
