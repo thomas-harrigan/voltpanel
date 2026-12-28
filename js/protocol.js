@@ -68,6 +68,14 @@ export function decodeSoc(a) {
   return (a * 100) / 255;
 }
 
+export function decodeTempC(a) {
+  return a - 40;
+}
+
+export function decodeTempF(a) {
+  return (a - 40) * 1.8 + 32;
+}
+
 export function decodePedal(a) {
   return (a * 100) / 255;
 }
@@ -322,6 +330,8 @@ export function parseReply(text) {
   if (maf) out.mafGs = decodeMaf(maf[0], maf[1]);
   const soc = bytesAfter(compact, "415B", 1);
   if (soc) out.soc = decodeSoc(soc[0]);
+  const temp = bytesAfter(compact, "622413", 1);
+  if (temp) out.tempF = decodeTempF(temp[0]);
   const pedals = allBytes(compact, "4149", 1);
   if (pedals.length) {
     let best = pedals[0][0];
@@ -341,7 +351,7 @@ export function replySilent(text) {
   const compact = compactHex(raw);
   return compact.includes("7F") && !compact.includes("410C") && !compact.includes("410D")
     && !compact.includes("4149") && !compact.includes("415E") && !compact.includes("4110")
-    && !compact.includes("415B") && !compact.includes("622429") && !compact.includes("622414");
+    && !compact.includes("415B") && !compact.includes("622429") && !compact.includes("622414") && !compact.includes("622413");
 }
 
 export function holdRefused(text) {

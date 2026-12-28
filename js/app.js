@@ -45,8 +45,8 @@ import {
   commitWrite,
   freshCharge,
   FLOOR_PCT,
-} from "./protocol.js?v=72";
-import { GAUGES, SHOTS, arcPath, dash, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=8";
+} from "./protocol.js?v=73";
+import { GAUGES, SHOTS, arcPath, dash, formatDecimal, formatMiles, formatReading, outputGeometry, rpmColors, zoneColors } from "./gauges.js?v=9";
 
 const $ = (id) => document.getElementById(id);
 const adapterEl = $("adapter");
@@ -64,6 +64,7 @@ const state = {
   mafGs: null,
   mafKnown: false,
   soc: null,
+  tempF: null,
   live: false,
 };
 
@@ -122,6 +123,7 @@ const poll = [
   ["7DF", "01 5B", "soc"],
   ["7E1", "22 2429", "voltage"],
   ["7E1", "22 2414", "current"],
+  ["7E1", "22 2413", "batteryTemp"],
 ];
 let pollIndex = 0;
 let promptSeen = false;
@@ -252,7 +254,7 @@ function paintGauge(key, value) {
   const stop1 = $("stop1-" + key);
   if (stop0 && stop0.getAttribute("stop-color") !== a) stop0.setAttribute("stop-color", a);
   if (stop1 && stop1.getAttribute("stop-color") !== b) stop1.setAttribute("stop-color", b);
-  setText($("num-" + key), spec.decimals === 1 ? formatMiles(value) : formatReading(value));
+  setText($("num-" + key), spec.decimals === 1 ? formatMiles(value) : key === "battery" ? formatDecimal(value) : formatReading(value));
 }
 
 function paintOutput(kw) {
@@ -277,13 +279,13 @@ function paintEconomy(result) {
 
 function paintMiles() {
   paintGauge("electric", trip.electricMiles);
-  paintGauge("trip", trip.miles);
 }
 
 function paintLive() {
   try {
     paintGauge("battery", state.soc);
     paintOutput(state.kw);
+    paintGauge("batteryTemp", state.tempF);
     paintMiles();
     paintGauge("rpm", state.rpm);
     paintEconomy(economy(state));
@@ -330,8 +332,10 @@ function applyShot(shot) {
   state.soc = shot.soc;
   state.kw = shot.kw;
   state.rpm = shot.rpm;
+  state.tempF = shot.tempF ?? null;
   paintGauge("battery", shot.soc);
   paintOutput(shot.kw);
+  paintGauge("batteryTemp", shot.tempF);
   paintGauge("rpm", shot.rpm);
   setText($("label-economy"), "MPG");
   setText($("unit-economy"), "mpg");
@@ -1110,6 +1114,7 @@ function onReply(job, text, timedOut) {
   }
   if (parsed.voltage != null) state.voltage = parsed.voltage;
   if (parsed.current != null) state.current = parsed.current;
+  if (parsed.tempF != null) state.tempF = parsed.tempF;
   if (state.voltage != null && state.current != null) state.kw = kilowatts(state.voltage, state.current);
   if (parsed.rpm != null || parsed.voltage != null || parsed.speedKmh != null) state.live = true;
   if (freshCharge(parsed.soc)) {

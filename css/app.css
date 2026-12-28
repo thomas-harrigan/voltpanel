@@ -363,6 +363,10 @@ body {
   height: var(--label-1);
 }
 
+.label-stack {
+  height: var(--label-1);
+}
+
 .label .line {
   line-height: 14px;
   letter-spacing: 0.14em;

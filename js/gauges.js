@@ -3,12 +3,12 @@ const AMBER = "#e6c15a";
 const RED = "#e23b2f";
 
 export const GAUGES = {
-  battery: { min: 0, max: 100, red: "low", unit: "%", label: "Battery" },
-  output: { min: -120, max: 120, unit: "kW", label: "Output" },
-  electric: { min: 0, max: 500, unit: "mi", label: "Electric Miles", solid: "#3dbe6e", decimals: 1 },
+  battery: { min: 0, max: 100, red: "low", unit: "%", label: "Battery", decimals: 1 },
+  output: { min: -120, max: 120, unit: "kW", label: "Output", decimals: 1 },
+  batteryTemp: { min: -40, max: 212, red: "high", unit: "°F", label: "Battery Temp" },
   rpm: { min: 0, max: 6000, redFrom: 4800, unit: "rpm", label: "RPM" },
   economy: { min: 0, max: 250, red: "low", unit: "mpg", label: "MPG" },
-  trip: { min: 0, max: 500, unit: "mi", label: "Trip", solid: "#3dbe6e", decimals: 1 },
+  electric: { min: 0, max: 500, unit: "mi", label: "Electric Miles", solid: "#3dbe6e", decimals: 1 },
 };
 
 const RAMP = [
@@ -32,6 +32,12 @@ export function formatReading(value) {
   if (value == null || !Number.isFinite(value)) return "—";
   const n = Math.round(value);
   return Object.is(n, -0) ? "0" : String(n);
+}
+
+export function formatDecimal(value) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const n = Math.round(value * 10) / 10;
+  return Object.is(n, -0) ? "0.0" : n.toFixed(1);
 }
 
 export function formatMiles(value) {
@@ -129,14 +135,14 @@ export function outputGeometry(kw) {
     return { ...zero, text: "—" };
   }
   const mag = Math.min(OUTPUT_CAP, Math.abs(kw));
-  const shown = Math.round(mag);
+  const shown = Math.round(mag * 10) / 10;
   if (shown === 0) return zero;
   const input = kw < 0;
   const length = (mag / OUTPUT_CAP) * 50;
   const start = input ? 50 - length : 50;
   const end = lerpHex(GREEN, RED, mag / OUTPUT_CAP);
   return {
-    text: input ? `+${shown}` : String(shown),
+    text: input ? `+${shown.toFixed(1)}` : shown.toFixed(1),
     side: input ? "input" : "output",
     start,
     length,
@@ -159,10 +165,10 @@ export function arcPath(cx = 50, cy = 50, r = ARC_R) {
 }
 
 export const SHOTS = {
-  electric: { mode: "electric", boost: false, phase: "battery", soc: 80, lockUntil: null, kw: 24, rpm: 0, mpg: null },
-  engine: { mode: "engine", boost: false, phase: "engine", soc: 50, lockUntil: null, kw: 18, rpm: 2400, mpg: 34 },
-  cycle: { mode: "cycle", boost: false, phase: "battery", soc: 40, lockUntil: null, kw: 12, rpm: 1600, mpg: 38 },
-  locked: { mode: "engine", boost: false, phase: "engine", soc: 21, lockUntil: 23, kw: 8, rpm: 1700, mpg: 28 },
-  input: { mode: "off", boost: false, phase: "battery", soc: 70, lockUntil: null, kw: -30, rpm: 900, mpg: 40 },
-  output: { mode: "off", boost: false, phase: "battery", soc: 64, lockUntil: null, kw: 60, rpm: 0, mpg: 0 },
+  electric: { mode: "electric", boost: false, phase: "battery", soc: 80, lockUntil: null, kw: 24, rpm: 0, mpg: null, tempF: 77 },
+  engine: { mode: "engine", boost: false, phase: "engine", soc: 50, lockUntil: null, kw: 18, rpm: 2400, mpg: 34, tempF: 86 },
+  cycle: { mode: "cycle", boost: false, phase: "battery", soc: 40, lockUntil: null, kw: 12, rpm: 1600, mpg: 38, tempF: 82 },
+  locked: { mode: "engine", boost: false, phase: "engine", soc: 21, lockUntil: 23, kw: 8, rpm: 1700, mpg: 28, tempF: 75 },
+  input: { mode: "off", boost: false, phase: "battery", soc: 70, lockUntil: null, kw: -30, rpm: 900, mpg: 40, tempF: 90 },
+  output: { mode: "off", boost: false, phase: "battery", soc: 64, lockUntil: null, kw: 60, rpm: 0, mpg: 0, tempF: 84 },
 };

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GAUGES, SHOTS, actionCenters, arcPath, dash, formatMiles, formatReading, fraction, outputGeometry, rpmColors, zoneColors } from "../js/gauges.js";
+import { GAUGES, SHOTS, actionCenters, arcPath, dash, formatDecimal, formatMiles, formatReading, fraction, outputGeometry, rpmColors, zoneColors } from "../js/gauges.js";
 
 function rgb(hex) {
   return [
@@ -68,14 +68,14 @@ test("battery is red when empty and green when full", () => {
 
 test("output is centered at the top, signed, and clamped at 120", () => {
   const regen = outputGeometry(-30);
-  assert.equal(regen.text, "+30");
+  assert.equal(regen.text, "+30.0");
   assert.equal(regen.text.includes("-"), false);
   assert.equal(regen.side, "input");
   assert.ok(regen.start < 50);
   assert.equal(regen.length, 12.5);
   assert.deepEqual(regen.colors, ["#3dbe6e", "#3dbe6e"]);
   const out = outputGeometry(60);
-  assert.equal(out.text, "60");
+  assert.equal(out.text, "60.0");
   assert.equal(out.side, "output");
   assert.equal(out.start, 50);
   assert.equal(out.length, 25);
@@ -88,11 +88,11 @@ test("output is centered at the top, signed, and clamped at 120", () => {
   assert.equal(zero.cap, "butt");
   const high = outputGeometry(150);
   const low = outputGeometry(-150);
-  assert.equal(high.text, "120");
+  assert.equal(high.text, "120.0");
   assert.equal(high.side, "output");
   assert.equal(high.length, 50);
   assert.equal(high.colors[1], "#e23b2f");
-  assert.equal(low.text, "+120");
+  assert.equal(low.text, "+120.0");
   assert.equal(low.side, "input");
   assert.equal(low.length, 50);
   assert.equal(low.start, 0);
@@ -102,6 +102,8 @@ test("empty reading is an em dash", () => {
   assert.equal(formatReading(null), "—");
   assert.equal(formatReading(Number.NaN), "—");
   assert.equal(formatReading(80.4), "80");
+  assert.equal(outputGeometry(-30.4).text, "+30.4");
+  assert.equal(outputGeometry(12.25).text, "12.3");
   assert.equal(outputGeometry(null).text, "—");
 });
 
@@ -144,21 +146,31 @@ test("modes and gauges stay in face order", () => {
   const labels = [...grid.matchAll(/class="label[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map((match) =>
     match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
   );
-  assert.deepEqual(labels, ["Battery", "Output", "Electric Miles", "RPM", "MPG", "Trip"]);
+  assert.deepEqual(labels, ["Battery", "Output", "Battery Temp", "RPM", "MPG", "Electric Miles"]);
   assert.equal(html.includes("DIAG"), true);
   assert.equal(html.includes("RESET"), true);
   assert.equal(html.includes("TRIP"), true);
+  assert.equal(html.includes(">Trip<"), false);
+  assert.equal(html.includes("num-trip"), false);
   assert.equal(GAUGES.electric.min, 0);
   assert.equal(GAUGES.electric.max, 500);
   assert.equal(GAUGES.electric.unit, "mi");
   assert.equal(GAUGES.electric.solid, "#3dbe6e");
   assert.equal(GAUGES.electric.decimals, 1);
-  assert.equal(GAUGES.trip.min, 0);
-  assert.equal(GAUGES.trip.max, 500);
-  assert.equal(GAUGES.trip.solid, "#3dbe6e");
+  assert.equal(GAUGES.batteryTemp.min, -40);
+  assert.equal(GAUGES.batteryTemp.max, 212);
+  assert.equal(GAUGES.batteryTemp.unit, "°F");
+  assert.equal(GAUGES.batteryTemp.label, "Battery Temp");
+  assert.equal(GAUGES.trip, undefined);
   assert.equal(formatMiles(0), "0.0");
   assert.equal(formatMiles(1), "1.0");
   assert.equal(formatMiles(null), "—");
+  assert.equal(formatDecimal(21.24), "21.2");
+  assert.equal(formatDecimal(21.26), "21.3");
+  assert.equal(formatDecimal(-0.04), "0.0");
+  assert.equal(formatDecimal(null), "—");
+  assert.equal(GAUGES.battery.decimals, 1);
+  assert.equal(GAUGES.output.decimals, 1);
 });
 
 test("economy color stays on the old 0 to 40 scale", () => {

@@ -539,7 +539,7 @@ test("engine frames are the two published payloads", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   assert.equal(app.includes('setItem("voltpanel.lockUntil"'), false);
   assert.equal(app.includes('removeItem("voltpanel.lockUntil")'), true);
-  assert.equal(app.includes("protocol.js?v=72"), true);
+  assert.equal(app.includes("protocol.js?v=73"), true);
   assert.equal(app.includes('enact("force-on", true, stopHold)'), true);
   assert.equal(app.includes('if (fromFloor) considerOn(true);'), true);
   assert.equal(app.includes("01 49"), true);
@@ -660,6 +660,9 @@ test("pid decode and silent fuel", () => {
   assert.equal(live.fuelLph, 1);
   assert.equal(live.mafGs, 10);
   assert.equal(live.voltage, 360);
+  assert.equal(parseReply("62 24 13 41").tempF, 77);
+  assert.equal(parseReply("62 24 13 00").tempF, -40);
+  assert.equal(parseReply("62 24 13 FF").tempF, 419);
   assert.equal(live.current, 20);
   assert.ok(live.soc > 50);
   assert.deepEqual(parseReply("NO DATA"), {});
@@ -1518,7 +1521,7 @@ test("Cycle's engine side holds the engine on", () => {
   const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
   const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.equal(app.includes("clearOnce"), false);
-  assert.equal(page.includes('id="app-version">104'), true);
+  assert.equal(page.includes('id="app-version">105'), true);
   const handBack = app.slice(app.indexOf("function handBack"), app.indexOf("function enact"));
   assert.equal(handBack.includes("releaseCommands()"), true);
   assert.equal(handBack.includes("handedBack"), true);
@@ -1755,9 +1758,9 @@ test("background listeners do not drop the hold", () => {
   assert.equal(app.includes("setTimeout(pump, 0)"), true);
   assert.equal(app.includes("now - lastOn < 2000"), true);
   assert.equal(app.includes("now - lastHold < 2000"), true);
-  assert.equal(sw.includes("voltpanel-104"), true);
-  assert.equal(sw.includes("/js/app.js?v=104"), true);
-  assert.equal(sw.includes("/js/protocol.js?v=72"), true);
+  assert.equal(sw.includes("voltpanel-105"), true);
+  assert.equal(sw.includes("/js/app.js?v=105"), true);
+  assert.equal(sw.includes("/js/protocol.js?v=73"), true);
   assert.equal(app.includes('command === "none" && !modeWantsOn'), false);
   const gate = app.slice(app.indexOf("function driveEnact"), app.indexOf("function considerOn"));
   assert.equal(gate.includes('if (command === "none")'), true);
